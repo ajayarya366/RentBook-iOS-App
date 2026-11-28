@@ -1,0 +1,8 @@
+// RentBook Google Sign-In Configuration (Public App IDs Only — NEVER put any secret, private key, or password here)
+// After creating a FREE "iOS" OAuth Client ID at console.cloud.google.com (Personal @gmail.com, External):
+// 1) Set GOOGLE_CLIENT_ID to: YOUR_ID.apps.googleusercontent.com
+// 2) Set GOOGLE_REVERSED_CLIENT_ID to: com.googleusercontent.apps.YOUR_ID
+// Note: In .xcconfig, "//" starts a comment, so keep values plain as shown below.
+
+GOOGLE_CLIENT_ID =
+GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.rentbook-placeholder
