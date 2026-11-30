@@ -27,7 +27,7 @@ struct BookingsView: View {
         return RBBilling.roomBookings(bookings)
             .filter { bk in
                 bk.buildingId == bldg.id &&
-                (subTab == "Current" ? bk.status == "Active" : bk.status == "Vacated")
+                (subTab == "Current" ? bk.status == "Active" : bk.status != "Active")
             }
             .sorted { $0.createdAt > $1.createdAt }
     }
@@ -123,7 +123,7 @@ struct BookingsView: View {
                     .foregroundStyle(RentBookTheme.mutedInk)
                 }
                 Spacer()
-                StatusPill(text: isCur ? "Active" : "Vacated", style: isCur ? .green : .neutral)
+                StatusPill(text: isCur ? "Active" : "Ended", style: isCur ? .green : .neutral)
             }
 
             HStack(spacing: 8) {
@@ -471,7 +471,7 @@ struct BookingEditorSheet: View {
             bk.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
             bk.updatedAt = now
         } else {
-            let role = addAsRoommate ? "Roommate" : "Primary"
+            let role = addAsRoommate ? "roommate" : "primary"
             let advVal = addAsRoommate ? 0 : max(0, Double(advanceDeposit) ?? 0)
             let fixedVal = electricityMode == "fixed" ? max(0, Double(fixedElectricity) ?? 0) : 0
 
@@ -508,7 +508,7 @@ struct BookingEditorSheet: View {
                         tenantId: rmTenantID,
                         startDate: startISO,
                         advanceDeposit: 0,
-                        tenantRole: "Roommate",
+                        tenantRole: "roommate",
                         electricityMode: electricityMode,
                         fixedElectricityAmount: fixedVal,
                         prorateFirstMonth: false,

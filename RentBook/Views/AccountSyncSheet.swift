@@ -253,10 +253,11 @@ struct AccountSyncSheet: View {
             }
 
             Section("Testing & Reset") {
-                Button("Load Sample Buildings & Rooms") {
+                Button("Load Lovable Data (Yadav Palace)") {
                     RentBookStoreHelper.loadSampleData(into: context)
+                    UserDefaults.standard.set(true, forKey: "rb_lovable_seed_v1")
                     sync.scheduleSyncAfterLocalEdit(context: context)
-                    backupMessage = "Loaded sample buildings, rooms, tenant & bill."
+                    backupMessage = "Loaded all Yadav Palace buildings, rooms, tenants, bookings, bills & payments."
                 }
                 Button("Clear Local iPhone Data", role: .destructive) {
                     confirmClear = true

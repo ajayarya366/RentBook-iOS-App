@@ -652,36 +652,35 @@ struct RoomHistorySheet: View {
         let id: String
         let lightBill: Double
         let rent: Double
-        let due: Double
-        let paidSummary: String
+        let maintenance: Double
+        let lastDue: Double
+        let paidTotal: Double
+        let paidDetails: String
+        let currentDue: Double
         let monthTitle: String
     }
 
     private var ledgerRows: [LedgerDisplayRow] {
-        let filteredBills = bills
-            .filter { $0.roomId == room.id && (selectedStayId == "ALL" || $0.bookingId == selectedStayId) }
-            .sorted { ($0.year, $0.month, $0.createdAt) < ($1.year, $1.month, $1.createdAt) }
-
-        return filteredBills.map { bill in
-            let billPayments = payments
-                .filter { $0.billId == bill.id }
-                .sorted { $0.createdAt < $1.createdAt }
-            let paidDesc: String = {
-                if billPayments.isEmpty {
-                    return bill.amountPaid > 0 ? RBFormat.inr(bill.amountPaid) : "—"
-                }
-                return billPayments.map { p in
-                    "\(RBFormat.inr(p.amountReceived)) (\(RBFormat.dateDisplay(p.paymentDate)))"
-                }.joined(separator: "\n")
-            }()
-            let lightPlusFee = RBBilling.round2(bill.elecCharge + bill.meterCharge)
+        let entries = RBBilling.roomLedger(
+            roomId: room.id,
+            bills: bills,
+            payments: payments,
+            bookingId: selectedStayId == "ALL" ? "" : selectedStayId
+        )
+        return entries.map { entry in
+            let details = entry.payments.map { p in
+                "\(RBFormat.inr(p.amountReceived)) · \(RBFormat.dateDisplay(p.paymentDate))"
+            }.joined(separator: "\n")
             return LedgerDisplayRow(
-                id: bill.id,
-                lightBill: lightPlusFee,
-                rent: bill.rentAmount,
-                due: bill.balanceDue,
-                paidSummary: paidDesc,
-                monthTitle: RBFormat.monthTitle(monthZeroBased: bill.month, year: bill.year)
+                id: entry.id,
+                lightBill: RBBilling.round2(entry.light + entry.meterCharge),
+                rent: entry.rent,
+                maintenance: entry.maintenance,
+                lastDue: entry.lastDue,
+                paidTotal: entry.paid,
+                paidDetails: details,
+                currentDue: entry.runningDue,
+                monthTitle: RBFormat.monthTitle(monthKey: entry.month)
             )
         }
     }
@@ -719,12 +718,13 @@ struct RoomHistorySheet: View {
                     } else {
                         ForEach(stays, id: \.booking.id) { entry in
                             let stay = entry.booking
-                            let residentNames = entry.residents
+                            let primaryName = tenants.first(where: { $0.id == stay.tenantId })?.fullName ?? "Tenant"
+                            let coNames = entry.residents
                                 .compactMap { r in tenants.first(where: { $0.id == r.tenantId })?.fullName }
                                 .joined(separator: ", ")
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Text(residentNames.isEmpty ? "Tenant" : residentNames)
+                                    Text(coNames.isEmpty ? "Tenant 1 · \(primaryName)" : "Tenant 1 · \(primaryName) (\(coNames))")
                                         .font(.subheadline.weight(.bold))
                                     Spacer()
                                     StatusPill(
@@ -764,24 +764,40 @@ struct RoomHistorySheet: View {
                             VStack(spacing: 0) {
                                 HStack(spacing: 0) {
                                     ledgerHeaderCell("Light bill", width: 92)
-                                    ledgerHeaderCell("Rent", width: 92)
-                                    ledgerHeaderCell("Due", width: 92)
-                                    ledgerHeaderCell("Paid amount (with date)", width: 170)
-                                    ledgerHeaderCell("Month", width: 112)
+                                    ledgerHeaderCell("Rent", width: 108)
+                                    ledgerHeaderCell("Last due", width: 92)
+                                    ledgerHeaderCell("Paid amount (with date)", width: 174)
+                                    ledgerHeaderCell("Current due", width: 98)
+                                    ledgerHeaderCell("Month", width: 118)
                                 }
                                 .background(RentBookTheme.secondaryMint)
 
                                 ForEach(ledgerRows) { row in
                                     HStack(alignment: .top, spacing: 0) {
                                         ledgerCell(RBFormat.inr(row.lightBill), width: 92)
-                                        ledgerCell(RBFormat.inr(row.rent), width: 92)
                                         ledgerCell(
-                                            RBFormat.inr(row.due),
-                                            width: 92,
-                                            color: row.due > 0 ? RentBookTheme.unpaidRedText : RentBookTheme.paidGreenText
+                                            row.maintenance > 0
+                                                ? "\(RBFormat.inr(row.rent))\nMaint. \(RBFormat.inr(row.maintenance))"
+                                                : RBFormat.inr(row.rent),
+                                            width: 108
                                         )
-                                        ledgerCell(row.paidSummary, width: 170)
-                                        ledgerCell(row.monthTitle, width: 112)
+                                        ledgerCell(
+                                            RBFormat.inr(row.lastDue),
+                                            width: 92,
+                                            color: RentBookTheme.unpaidRedText
+                                        )
+                                        ledgerCell(
+                                            row.paidDetails.isEmpty
+                                                ? RBFormat.inr(row.paidTotal)
+                                                : "\(RBFormat.inr(row.paidTotal))\n\(row.paidDetails)",
+                                            width: 174
+                                        )
+                                        ledgerCell(
+                                            RBFormat.inr(row.currentDue),
+                                            width: 98,
+                                            color: RentBookTheme.unpaidRedText
+                                        )
+                                        ledgerCell(row.monthTitle, width: 118)
                                     }
                                     .background(RentBookTheme.cardBg)
                                 }
@@ -860,7 +876,7 @@ struct RemoveRoomTenantSheet: View {
     private func removeTenant() {
         let now = RBFormat.nowMs()
         let actor = sync.activeActorLabel(context: context)
-        booking.status = "Vacated"
+        booking.status = "Ended"
         booking.moveOutDate = RBFormat.isoDate(moveOutDate)
         booking.vacateNotes = note.trimmingCharacters(in: .whitespacesAndNewlines)
         booking.vacatedBy = actor
@@ -923,7 +939,7 @@ struct VacantRoomSheet: View {
         let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
 
         for bk in activeStays {
-            bk.status = "Vacated"
+            bk.status = "Ended"
             bk.moveOutDate = iso
             bk.vacateNotes = cleanNote
             bk.vacatedBy = actor

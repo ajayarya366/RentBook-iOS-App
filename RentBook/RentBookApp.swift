@@ -52,6 +52,7 @@ struct RootContentView: View {
     @State private var selectedBuildingID: String = ""
     @State private var billIDToOpen: String?
     @State private var showAccountSheet = false
+    @AppStorage("rb_lovable_seed_v1") private var didSeedLovableData = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -98,6 +99,19 @@ struct RootContentView: View {
             AccountSyncSheet()
         }
         .task {
+            if !didSeedLovableData {
+                let bldgs = (try? context.fetch(FetchDescriptor<RBBuilding>())) ?? []
+                let tens = (try? context.fetch(FetchDescriptor<RBTenant>())) ?? []
+                let isEmpty = bldgs.isEmpty && tens.isEmpty
+                let isLegacyDummy = bldgs.count == 2 &&
+                    bldgs.allSatisfy { $0.name == "Sunrise Residency" || $0.name == "Green View Annex" } &&
+                    tens.count <= 2 &&
+                    tens.allSatisfy { $0.fullName == "Rahul Sharma" || $0.fullName == "Vikram Patel" }
+                if isEmpty || isLegacyDummy {
+                    RentBookStoreHelper.loadSampleData(into: context)
+                }
+                didSeedLovableData = true
+            }
             await sync.bootstrap(context: context)
             RentBookStoreHelper.generateDueBills(
                 context: context,
