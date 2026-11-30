@@ -42,6 +42,7 @@ struct AccountSyncSheet: View {
                 }
             }
             .background(RentBookTheme.canvasBg)
+            .tint(RentBookTheme.primaryEmerald)
             .navigationTitle("Personal Gmail Backup")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -97,11 +98,11 @@ struct AccountSyncSheet: View {
                 HStack(spacing: 12) {
                     ZStack {
                         Circle()
-                            .fill(RentBookTheme.softBlueTint)
+                            .fill(RentBookTheme.secondaryMint)
                             .frame(width: 44, height: 44)
                         Text("G")
                             .font(.headline.weight(.bold))
-                            .foregroundStyle(RentBookTheme.darkBlue)
+                            .foregroundStyle(RentBookTheme.secondaryInk)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(sync.auth.isSignedIn ? sync.auth.userEmail : "Personal Gmail Not Linked")
@@ -147,7 +148,7 @@ struct AccountSyncSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("100% Free with Your Personal @gmail.com")
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(RentBookTheme.darkBlue)
+                            .foregroundStyle(RentBookTheme.primaryEmerald)
                         Text("After you sign in with your Gmail, RentBook creates one app folder named RentBook Data and one Google Sheet named RentBook Database plus rentbook-backup.json inside YOUR Google Drive. It never reads or stores data inside email messages.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -170,7 +171,7 @@ struct AccountSyncSheet: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(RentBookTheme.primaryBlue)
+                    .tint(RentBookTheme.primaryEmerald)
                 }
 
                 if !sync.auth.isConfiguredForOAuth {

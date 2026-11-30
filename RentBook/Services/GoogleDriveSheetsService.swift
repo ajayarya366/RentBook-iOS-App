@@ -35,11 +35,11 @@ actor GoogleDriveSheetsService {
 
     static let sheetSchemas: [(title: String, cols: [String])] = [
         ("Buildings", ["id", "name", "address", "defaultElecRate", "defaultMaintenance", "createdBy", "createdAt", "updatedAt", "deletedAt"]),
-        ("Rooms", ["id", "buildingId", "roomNumber", "rent", "type", "capacity", "status", "lastMeterReading", "createdAt", "updatedAt", "deletedAt"]),
-        ("Tenants", ["id", "buildingId", "fullName", "contactNumber", "aadhaarNumber", "photo1", "photo2", "aadhaarImg1", "aadhaarImg2", "createdBy", "createdAt", "updatedAt", "deletedAt"]),
-        ("Bookings", ["id", "buildingId", "roomId", "tenantId", "startDate", "advanceDeposit", "refName", "refContact", "notes", "status", "moveOutDate", "vacateNotes", "createdBy", "vacatedBy", "createdAt", "updatedAt", "deletedAt"]),
-        ("MeterReadings", ["id", "buildingId", "roomId", "monthKey", "prevReading", "currReading", "unitsUsed", "savedBy", "createdAt", "updatedAt", "deletedAt"]),
-        ("Bills", ["id", "buildingId", "roomId", "bookingId", "tenantId", "month", "year", "rentAmount", "prevMeter", "currMeter", "unitsConsumed", "ratePerUnit", "elecCharge", "maintenanceCharge", "totalPayable", "amountPaid", "balanceDue", "status", "createdBy", "updatedBy", "createdAt", "updatedAt", "deletedAt"]),
+        ("Rooms", ["id", "buildingId", "roomNumber", "rent", "advanceDeposit", "electricityRate", "meterCharge", "type", "capacity", "status", "lastMeterReading", "createdAt", "updatedAt", "deletedAt"]),
+        ("Tenants", ["id", "buildingId", "fullName", "contactNumber", "job", "aadhaarNumber", "photo1", "photo2", "aadhaarImg1", "aadhaarImg2", "aadhaarBack1", "aadhaarBack2", "createdBy", "createdAt", "updatedAt", "deletedAt"]),
+        ("Bookings", ["id", "buildingId", "roomId", "tenantId", "startDate", "advanceDeposit", "tenantRole", "electricityMode", "fixedElectricityAmount", "prorateFirstMonth", "refName", "refContact", "notes", "status", "moveOutDate", "vacateNotes", "createdBy", "vacatedBy", "createdAt", "updatedAt", "deletedAt"]),
+        ("MeterReadings", ["id", "buildingId", "roomId", "monthKey", "readingDate", "prevReading", "currReading", "unitsUsed", "savedBy", "createdAt", "updatedAt", "deletedAt"]),
+        ("Bills", ["id", "buildingId", "roomId", "bookingId", "tenantId", "month", "year", "rentAmount", "prevMeter", "currMeter", "unitsConsumed", "ratePerUnit", "elecCharge", "fixedElectricityAmount", "maintenanceCharge", "meterCharge", "discount", "totalPayable", "amountPaid", "balanceDue", "status", "createdBy", "updatedBy", "createdAt", "updatedAt", "deletedAt"]),
         ("Payments", ["id", "receiptNo", "billId", "buildingId", "roomId", "tenantId", "amountReceived", "paymentDate", "paymentMethod", "notes", "recordedBy", "balanceAfterPayment", "totalPaidAfterPayment", "createdAt", "updatedAt", "deletedAt"]),
         ("Settings", ["key", "value", "updatedAt"])
     ]
@@ -232,7 +232,7 @@ actor GoogleDriveSheetsService {
                     "range": ["sheetId": sheet.properties.sheetId, "startRowIndex": 0, "endRowIndex": 1],
                     "cell": [
                         "userEnteredFormat": [
-                            "backgroundColor": ["red": 0.0, "green": 0.40, "blue": 0.84],
+                            "backgroundColor": ["red": 0.0, "green": 0.36, "blue": 0.34],
                             "textFormat": ["bold": true, "foregroundColor": ["red": 1.0, "green": 1.0, "blue": 1.0]]
                         ]
                     ],
@@ -254,7 +254,7 @@ actor GoogleDriveSheetsService {
 
     private func pullRemoteDataset(spreadsheetId: String, token: String) async throws -> RentBookSnapshot {
         let rangesQuery = Self.sheetSchemas
-            .map { "ranges=" + ("\($0.title)!A1:Z5000".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "") }
+            .map { "ranges=" + ("\($0.title)!A1:AF5000".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "") }
             .joined(separator: "&")
         let resp: ValueRangesResponse = try await requestJSON(
             url: "https://sheets.googleapis.com/v4/spreadsheets/\(spreadsheetId)/values:batchGet?\(rangesQuery)",
@@ -310,6 +310,9 @@ actor GoogleDriveSheetsService {
                 buildingId: d["buildingId"] ?? "",
                 roomNumber: d["roomNumber"] ?? "",
                 rent: num(d["rent"]),
+                advanceDeposit: num(d["advanceDeposit"]),
+                electricityRate: (d["electricityRate"] ?? "").isEmpty ? 8 : num(d["electricityRate"]),
+                meterCharge: num(d["meterCharge"]),
                 type: (d["type"] ?? "").isEmpty ? "Single" : d["type"]!,
                 capacity: max(1, Int(num(d["capacity"]))),
                 status: (d["status"] ?? "").isEmpty ? "Available" : d["status"]!,
@@ -326,9 +329,11 @@ actor GoogleDriveSheetsService {
                 buildingId: d["buildingId"] ?? "",
                 fullName: d["fullName"] ?? "",
                 contactNumber: d["contactNumber"] ?? "",
+                job: d["job"] ?? "",
                 aadhaarNumber: d["aadhaarNumber"] ?? "",
                 photoBase64: (d["photo1"] ?? "") + (d["photo2"] ?? ""),
                 aadhaarImgBase64: (d["aadhaarImg1"] ?? "") + (d["aadhaarImg2"] ?? ""),
+                aadhaarBackBase64: (d["aadhaarBack1"] ?? "") + (d["aadhaarBack2"] ?? ""),
                 createdBy: d["createdBy"] ?? "",
                 createdAt: int64(d["createdAt"]),
                 updatedAt: int64(d["updatedAt"]),
@@ -344,10 +349,14 @@ actor GoogleDriveSheetsService {
                 tenantId: d["tenantId"] ?? "",
                 startDate: d["startDate"] ?? "",
                 advanceDeposit: num(d["advanceDeposit"]),
+                tenantRole: (d["tenantRole"] ?? "").isEmpty ? "primary" : d["tenantRole"]!,
+                electricityMode: (d["electricityMode"] ?? "").isEmpty ? "meter" : d["electricityMode"]!,
+                fixedElectricityAmount: num(d["fixedElectricityAmount"]),
+                prorateFirstMonth: d["prorateFirstMonth"] != "0" && d["prorateFirstMonth"] != "false",
                 refName: d["refName"] ?? "",
                 refContact: d["refContact"] ?? "",
                 notes: d["notes"] ?? "",
-                status: (d["status"] ?? "").isEmpty ? "Active" : d["status"]!,
+                status: (d["status"] ?? "") == "Active" ? "Active" : "Ended",
                 moveOutDate: d["moveOutDate"] ?? "",
                 vacateNotes: d["vacateNotes"] ?? "",
                 createdBy: d["createdBy"] ?? "",
@@ -364,6 +373,7 @@ actor GoogleDriveSheetsService {
                 buildingId: d["buildingId"] ?? "",
                 roomId: d["roomId"] ?? "",
                 monthKey: d["monthKey"] ?? "",
+                readingDate: d["readingDate"] ?? "",
                 prevReading: num(d["prevReading"]),
                 currReading: num(d["currReading"]),
                 unitsUsed: num(d["unitsUsed"]),
@@ -375,7 +385,8 @@ actor GoogleDriveSheetsService {
         }
 
         let bills = parseObjects("Bills").map { d in
-            RBMonthlyBillDTO(
+            let fixedStr = d["fixedElectricityAmount"] ?? ""
+            return RBMonthlyBillDTO(
                 id: d["id"] ?? "",
                 buildingId: d["buildingId"] ?? "",
                 roomId: d["roomId"] ?? "",
@@ -389,7 +400,10 @@ actor GoogleDriveSheetsService {
                 unitsConsumed: num(d["unitsConsumed"]),
                 ratePerUnit: num(d["ratePerUnit"]),
                 elecCharge: num(d["elecCharge"]),
+                fixedElectricityAmount: fixedStr.isEmpty ? nil : num(fixedStr),
                 maintenanceCharge: num(d["maintenanceCharge"]),
+                meterCharge: num(d["meterCharge"]),
+                discount: num(d["discount"]),
                 totalPayable: num(d["totalPayable"]),
                 amountPaid: num(d["amountPaid"]),
                 balanceDue: num(d["balanceDue"]),
@@ -449,7 +463,7 @@ actor GoogleDriveSheetsService {
     }
 
     private func pushDataset(spreadsheetId: String, snapshot: RentBookSnapshot, token: String) async throws {
-        let ranges = Self.sheetSchemas.map { "\($0.title)!A1:Z5000" }
+        let ranges = Self.sheetSchemas.map { "\($0.title)!A1:AF5000" }
         let _: RawJSON? = try await requestJSON(
             url: "https://sheets.googleapis.com/v4/spreadsheets/\(spreadsheetId)/values:batchClear",
             method: "POST",
@@ -478,7 +492,7 @@ actor GoogleDriveSheetsService {
         valueData.append([
             "range": "Rooms!A1",
             "values": [Self.sheetSchemas[1].cols] + snapshot.rooms.map { r in
-                [r.id, r.buildingId, r.roomNumber, rowStr(r.rent), r.type, rowStr(r.capacity), r.status, rowStr(r.lastMeterReading), rowStr(r.createdAt), rowStr(r.updatedAt), r.deletedAt.map { String($0) } ?? ""]
+                [r.id, r.buildingId, r.roomNumber, rowStr(r.rent), rowStr(r.advanceDeposit ?? 0), rowStr(r.electricityRate ?? 8), rowStr(r.meterCharge ?? 0), r.type, rowStr(r.capacity), r.status, rowStr(r.lastMeterReading), rowStr(r.createdAt), rowStr(r.updatedAt), r.deletedAt.map { String($0) } ?? ""]
             }
         ])
 
@@ -487,28 +501,29 @@ actor GoogleDriveSheetsService {
             "values": [Self.sheetSchemas[2].cols] + snapshot.tenants.map { t in
                 let (p1, p2) = splitCell(t.photoBase64)
                 let (a1, a2) = splitCell(t.aadhaarImgBase64)
-                return [t.id, t.buildingId, t.fullName, t.contactNumber, t.aadhaarNumber, p1, p2, a1, a2, t.createdBy, rowStr(t.createdAt), rowStr(t.updatedAt), t.deletedAt.map { String($0) } ?? ""]
+                let (ab1, ab2) = splitCell(t.aadhaarBackBase64 ?? "")
+                return [t.id, t.buildingId, t.fullName, t.contactNumber, t.job ?? "", t.aadhaarNumber, p1, p2, a1, a2, ab1, ab2, t.createdBy, rowStr(t.createdAt), rowStr(t.updatedAt), t.deletedAt.map { String($0) } ?? ""]
             }
         ])
 
         valueData.append([
             "range": "Bookings!A1",
             "values": [Self.sheetSchemas[3].cols] + snapshot.bookings.map { bk in
-                [bk.id, bk.buildingId, bk.roomId, bk.tenantId, bk.startDate, rowStr(bk.advanceDeposit), bk.refName, bk.refContact, bk.notes, bk.status, bk.moveOutDate, bk.vacateNotes, bk.createdBy, bk.vacatedBy, rowStr(bk.createdAt), rowStr(bk.updatedAt), bk.deletedAt.map { String($0) } ?? ""]
+                [bk.id, bk.buildingId, bk.roomId, bk.tenantId, bk.startDate, rowStr(bk.advanceDeposit), bk.tenantRole ?? "primary", bk.electricityMode ?? "meter", rowStr(bk.fixedElectricityAmount ?? 0), (bk.prorateFirstMonth ?? true) ? "1" : "0", bk.refName, bk.refContact, bk.notes, bk.status, bk.moveOutDate, bk.vacateNotes, bk.createdBy, bk.vacatedBy, rowStr(bk.createdAt), rowStr(bk.updatedAt), bk.deletedAt.map { String($0) } ?? ""]
             }
         ])
 
         valueData.append([
             "range": "MeterReadings!A1",
             "values": [Self.sheetSchemas[4].cols] + snapshot.meterReadings.map { m in
-                [m.id, m.buildingId, m.roomId, m.monthKey, rowStr(m.prevReading), rowStr(m.currReading), rowStr(m.unitsUsed), m.savedBy, rowStr(m.createdAt), rowStr(m.updatedAt), m.deletedAt.map { String($0) } ?? ""]
+                [m.id, m.buildingId, m.roomId, m.monthKey, m.readingDate ?? "", rowStr(m.prevReading), rowStr(m.currReading), rowStr(m.unitsUsed), m.savedBy, rowStr(m.createdAt), rowStr(m.updatedAt), m.deletedAt.map { String($0) } ?? ""]
             }
         ])
 
         valueData.append([
             "range": "Bills!A1",
             "values": [Self.sheetSchemas[5].cols] + snapshot.bills.map { bl in
-                [bl.id, bl.buildingId, bl.roomId, bl.bookingId, bl.tenantId, rowStr(bl.month), rowStr(bl.year), rowStr(bl.rentAmount), rowStr(bl.prevMeter), rowStr(bl.currMeter), rowStr(bl.unitsConsumed), rowStr(bl.ratePerUnit), rowStr(bl.elecCharge), rowStr(bl.maintenanceCharge), rowStr(bl.totalPayable), rowStr(bl.amountPaid), rowStr(bl.balanceDue), bl.status, bl.createdBy, bl.updatedBy, rowStr(bl.createdAt), rowStr(bl.updatedAt), bl.deletedAt.map { String($0) } ?? ""]
+                [bl.id, bl.buildingId, bl.roomId, bl.bookingId, bl.tenantId, rowStr(bl.month), rowStr(bl.year), rowStr(bl.rentAmount), rowStr(bl.prevMeter), rowStr(bl.currMeter), rowStr(bl.unitsConsumed), rowStr(bl.ratePerUnit), rowStr(bl.elecCharge), bl.fixedElectricityAmount.map { rowStr($0) } ?? "", rowStr(bl.maintenanceCharge), rowStr(bl.meterCharge ?? 0), rowStr(bl.discount ?? 0), rowStr(bl.totalPayable), rowStr(bl.amountPaid), rowStr(bl.balanceDue), bl.status, bl.createdBy, bl.updatedBy, rowStr(bl.createdAt), rowStr(bl.updatedAt), bl.deletedAt.map { String($0) } ?? ""]
             }
         ])
 

@@ -3,7 +3,6 @@ import SwiftData
 import SwiftUI
 
 enum AppTab: Hashable {
-    case home
     case buildings
     case tenants
     case bookings
@@ -36,7 +35,7 @@ struct RentBookApp: App {
         WindowGroup {
             RootContentView()
                 .environment(syncCoordinator)
-                .tint(RentBookTheme.primaryBlue)
+                .tint(RentBookTheme.primaryEmerald)
                 .onOpenURL { url in
                     _ = syncCoordinator.auth.handleURL(url)
                 }
@@ -49,27 +48,25 @@ struct RootContentView: View {
     @Environment(\.modelContext) private var context
     @Environment(SyncCoordinator.self) private var sync
 
-    @State private var selectedTab: AppTab = .home
+    @State private var selectedTab: AppTab = .buildings
+    @State private var selectedBuildingID: String = ""
     @State private var billIDToOpen: String?
     @State private var showAccountSheet = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            HomeView(
-                selectedTab: $selectedTab,
-                selectedBillIDToOpen: $billIDToOpen,
+            BuildingsView(
+                selectedBuildingID: $selectedBuildingID,
+                onNavigateToBill: { billID in
+                    billIDToOpen = billID
+                    selectedTab = .bills
+                },
                 onShowAccountSheet: { showAccountSheet = true }
             )
             .tabItem {
-                Label("Home", systemImage: "square.grid.2x2")
+                Label("Buildings", systemImage: "building.2")
             }
-            .tag(AppTab.home)
-
-            BuildingsView(onShowAccountSheet: { showAccountSheet = true })
-                .tabItem {
-                    Label("Buildings", systemImage: "building.2")
-                }
-                .tag(AppTab.buildings)
+            .tag(AppTab.buildings)
 
             TenantsView(onShowAccountSheet: { showAccountSheet = true })
                 .tabItem {
@@ -77,13 +74,17 @@ struct RootContentView: View {
                 }
                 .tag(AppTab.tenants)
 
-            BookingsView(onShowAccountSheet: { showAccountSheet = true })
-                .tabItem {
-                    Label("Bookings", systemImage: "key")
-                }
-                .tag(AppTab.bookings)
+            BookingsView(
+                selectedBuildingID: $selectedBuildingID,
+                onShowAccountSheet: { showAccountSheet = true }
+            )
+            .tabItem {
+                Label("Bookings", systemImage: "key")
+            }
+            .tag(AppTab.bookings)
 
             BillsView(
+                selectedBuildingID: $selectedBuildingID,
                 selectedBillIDToOpen: $billIDToOpen,
                 onShowAccountSheet: { showAccountSheet = true }
             )
@@ -92,11 +93,22 @@ struct RootContentView: View {
             }
             .tag(AppTab.bills)
         }
+        .tint(RentBookTheme.primaryEmerald)
         .sheet(isPresented: $showAccountSheet) {
             AccountSyncSheet()
         }
         .task {
             await sync.bootstrap(context: context)
+            RentBookStoreHelper.generateDueBills(
+                context: context,
+                actor: sync.activeActorLabel(context: context)
+            )
+        }
+        .onChange(of: selectedTab) { _, _ in
+            RentBookStoreHelper.generateDueBills(
+                context: context,
+                actor: sync.activeActorLabel(context: context)
+            )
         }
     }
 }

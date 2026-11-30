@@ -10,20 +10,24 @@ struct BookingsView: View {
     @Query(filter: #Predicate<RBRoom> { $0.deletedAt == nil }) private var rooms: [RBRoom]
     @Query(filter: #Predicate<RBTenant> { $0.deletedAt == nil }) private var tenants: [RBTenant]
 
+    @Binding var selectedBuildingID: String
     let onShowAccountSheet: () -> Void
 
     @State private var subTab = "Current" // Current | Past
-    @State private var buildingFilter = "ALL"
     @State private var showNewBooking = false
     @State private var editingBooking: RBBooking?
-    @State private var vacatingBooking: RBBooking?
+    @State private var vacatingRoom: RBRoom?
 
-    private var filteredBookings: [RBBooking] {
-        bookings
+    private var activeSelectedBuilding: RBBuilding? {
+        buildings.first { $0.id == selectedBuildingID }
+    }
+
+    private var primaryBookingsInBuilding: [RBBooking] {
+        guard let bldg = activeSelectedBuilding else { return [] }
+        return RBBilling.roomBookings(bookings)
             .filter { bk in
-                let matchesStatus = subTab == "Current" ? bk.status == "Active" : bk.status == "Vacated"
-                let matchesBldg = buildingFilter == "ALL" || bk.buildingId == buildingFilter
-                return matchesStatus && matchesBldg
+                bk.buildingId == bldg.id &&
+                (subTab == "Current" ? bk.status == "Active" : bk.status == "Vacated")
             }
             .sorted { $0.createdAt > $1.createdAt }
     }
@@ -31,46 +35,48 @@ struct BookingsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Picker("Type", selection: $subTab) {
-                            Text("Current").tag("Current")
-                            Text("Past tenants").tag("Past")
-                        }
-                        .pickerStyle(.segmented)
+                VStack(alignment: .leading, spacing: 14) {
+                    BuildingSelectionBar(buildings: buildings, selectedBuildingID: $selectedBuildingID)
 
-                        if !buildings.isEmpty {
-                            Picker("Building", selection: $buildingFilter) {
-                                Text("All buildings").tag("ALL")
-                                ForEach(buildings) { b in
-                                    Text(b.name).tag(b.id)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                        }
-                    }
-
-                    if filteredBookings.isEmpty {
-                        VStack(spacing: 12) {
-                            Text(subTab == "Current" ? "No active bookings yet" : "No past tenants yet")
-                                .font(.headline)
-                            Text(subTab == "Current" ? "Assign a registered customer to any available room." : "Ended stays and move-out settlement notes are kept here.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                            if subTab == "Current" {
-                                Button("+ Book a Room") { showNewBooking = true }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(RentBookTheme.primaryBlue)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(24)
-                        .background(RentBookTheme.cardBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    if activeSelectedBuilding == nil {
+                        EmptyPromptCard(
+                            systemImage: "building.2",
+                            title: "Select a building",
+                            message: "Choose a building above to view current or past room bookings."
+                        )
                     } else {
-                        ForEach(filteredBookings) { bk in
-                            bookingCard(bk)
+                        HStack(spacing: 10) {
+                            Picker("Stay Status", selection: $subTab) {
+                                Text("Current").tag("Current")
+                                Text("Past tenants").tag("Past")
+                            }
+                            .pickerStyle(.segmented)
+
+                            Button {
+                                showNewBooking = true
+                            } label: {
+                                Label("Book", systemImage: "plus")
+                                    .font(.caption.weight(.bold))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(RentBookTheme.primaryEmerald)
+                                    .foregroundStyle(.white)
+                                    .clipShape(Capsule())
+                            }
+                        }
+
+                        if primaryBookingsInBuilding.isEmpty {
+                            EmptyPromptCard(
+                                systemImage: "key",
+                                title: subTab == "Current" ? "No active bookings in \(activeSelectedBuilding?.name ?? "")" : "No past bookings yet",
+                                message: subTab == "Current"
+                                    ? "Tap Book to assign a tenant to an available room with prorated first-month rent."
+                                    : "Ended stays and move-out settlement notes are preserved here."
+                            )
+                        } else {
+                            ForEach(primaryBookingsInBuilding) { bk in
+                                bookingCard(bk)
+                            }
                         }
                     }
                 }
@@ -79,19 +85,16 @@ struct BookingsView: View {
             .background(RentBookTheme.canvasBg)
             .navigationTitle("Bookings")
             .toolbar {
-                RentBookHeaderToolbar(onTapAccount: onShowAccountSheet)
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showNewBooking = true } label: { Label("Book", systemImage: "plus") }
-                }
+                RentBookHeaderToolbar(onTapSync: onShowAccountSheet)
             }
             .sheet(isPresented: $showNewBooking) {
-                BookingEditorSheet(booking: nil, preBuildingID: buildingFilter == "ALL" ? nil : buildingFilter)
+                BookingEditorSheet(booking: nil, preBuildingID: selectedBuildingID)
             }
             .sheet(item: $editingBooking) { bk in
                 BookingEditorSheet(booking: bk)
             }
-            .sheet(item: $vacatingBooking) { bk in
-                VacateBookingSheet(booking: bk)
+            .sheet(item: $vacatingRoom) { rm in
+                VacantRoomSheet(room: rm)
             }
         }
     }
@@ -99,37 +102,76 @@ struct BookingsView: View {
     private func bookingCard(_ bk: RBBooking) -> some View {
         let tenant = tenants.first { $0.id == bk.tenantId }
         let room = rooms.first { $0.id == bk.roomId }
-        let bldg = buildings.first { $0.id == bk.buildingId }
         let isCur = bk.status == "Active"
+        let activeOccupants = isCur ? RBBilling.roomTenants(bookings, roomId: bk.roomId) : []
+        let roommatesCount = max(0, activeOccupants.count - 1)
 
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 10) {
                 TenantAvatarView(name: tenant?.fullName ?? "T", photoData: tenant?.photoData, size: 42)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(tenant?.fullName ?? "Tenant").font(.headline)
-                    Text("\(bldg?.name ?? "") · Room \(room?.roomNumber ?? "—")").font(.caption).foregroundStyle(.secondary)
+                    Text("Room \(room?.roomNumber ?? "—") booked on \(RBFormat.dateDisplay(bk.startDate)) by \(tenant?.fullName ?? "Tenant")")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(RentBookTheme.ink)
+                    HStack(spacing: 6) {
+                        Text("Advance \(RBFormat.inr(bk.advanceDeposit))")
+                        if roommatesCount > 0 {
+                            Text("· +\(roommatesCount) roommate\(roommatesCount > 1 ? "s" : "")")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(RentBookTheme.mutedInk)
                 }
                 Spacer()
-                StatusPill(text: isCur ? "Active" : "Vacated", style: isCur ? .blue : .green)
+                StatusPill(text: isCur ? "Active" : "Vacated", style: isCur ? .green : .neutral)
             }
 
-            Text(isCur
-                 ? "From \(RBFormat.dateDisplay(bk.startDate)) · Advance \(RBFormat.inr(bk.advanceDeposit))"
-                 : "\(RBFormat.dateDisplay(bk.startDate)) → \(RBFormat.dateDisplay(bk.moveOutDate)) · Advance \(RBFormat.inr(bk.advanceDeposit))")
-                .font(.caption.weight(.medium))
+            HStack(spacing: 8) {
+                StatusPill(
+                    text: bk.electricityMode == "fixed"
+                        ? "Fixed light \(RBFormat.inr(bk.fixedElectricityAmount))"
+                        : "Meter reading",
+                    style: .emerald
+                )
+                if bk.prorateFirstMonth {
+                    StatusPill(text: "Prorated 1st month", style: .neutral)
+                }
+            }
+
+            if !isCur {
+                Text("\(RBFormat.dateDisplay(bk.startDate)) → \(RBFormat.dateDisplay(bk.moveOutDate))")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(RentBookTheme.mutedInk)
+            }
 
             if !bk.refName.isEmpty {
                 Text("Ref: \(bk.refName)\(bk.refContact.isEmpty ? "" : " (\(bk.refContact))")")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(RentBookTheme.mutedInk)
             }
+
             if !bk.vacateNotes.isEmpty {
-                Text("Settlement: \(bk.vacateNotes)").font(.caption).foregroundStyle(.secondary)
+                Text("Settlement: \(bk.vacateNotes)")
+                    .font(.caption)
+                    .foregroundStyle(RentBookTheme.mutedInk)
             }
 
             if isCur {
                 HStack(spacing: 10) {
-                    Button("Edit") { editingBooking = bk }.buttonStyle(.bordered).font(.caption.weight(.semibold))
-                    Button("End stay") { vacatingBooking = bk }.buttonStyle(.bordered).font(.caption.weight(.semibold))
+                    Button("Edit") {
+                        editingBooking = bk
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(RentBookTheme.primaryEmerald)
+                    .font(.caption.weight(.semibold))
+
+                    if let rm = room {
+                        Button("Vacant room", role: .destructive) {
+                            vacatingRoom = rm
+                        }
+                        .buttonStyle(.bordered)
+                        .font(.caption.weight(.semibold))
+                    }
                 }
                 .padding(.top, 2)
             }
@@ -137,6 +179,10 @@ struct BookingsView: View {
         .padding(14)
         .background(RentBookTheme.cardBg)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(RentBookTheme.borderWarm, lineWidth: 1)
+        )
     }
 }
 
@@ -148,188 +194,342 @@ struct BookingEditorSheet: View {
     let booking: RBBooking?
     var preBuildingID: String?
     var preRoomID: String?
-    var preTenantID: String?
+    var addAsRoommate: Bool = false
 
     @Query(filter: #Predicate<RBBuilding> { $0.deletedAt == nil }, sort: \RBBuilding.name) private var buildings: [RBBuilding]
     @Query(filter: #Predicate<RBRoom> { $0.deletedAt == nil }) private var allRooms: [RBRoom]
-    @Query(filter: #Predicate<RBTenant> { $0.deletedAt == nil }, sort: \RBTenant.fullName) private var tenants: [RBTenant]
+    @Query(filter: #Predicate<RBTenant> { $0.deletedAt == nil }) private var allTenants: [RBTenant]
     @Query(filter: #Predicate<RBBooking> { $0.deletedAt == nil }) private var allBookings: [RBBooking]
 
     @State private var buildingId = ""
     @State private var roomId = ""
-    @State private var tenantId = ""
+    @State private var primaryTenantId = ""
+    @State private var extraRoommateIDs: [String] = []
     @State private var startDate = Date()
     @State private var advanceDeposit = "0"
+    @State private var electricityMode = "meter" // meter | fixed
+    @State private var fixedElectricity = "0"
+    @State private var prorateFirstMonth = true
     @State private var refName = ""
     @State private var refContact = ""
     @State private var notes = ""
+    @State private var showInlineAddTenant = false
 
-    private var availableRoomsInBuilding: [RBRoom] {
-        allRooms.filter { r in
-            guard r.buildingId == buildingId else { return false }
-            let activeCount = allBookings.filter { $0.roomId == r.id && $0.status == "Active" }.count
-            return r.status == "Available" || activeCount < max(1, r.capacity)
-        }.sorted { $0.roomNumber.localizedStandardCompare($1.roomNumber) == .orderedAscending }
+    private var eligibleRooms: [RBRoom] {
+        allRooms
+            .filter { rm in
+                guard rm.buildingId == buildingId else { return false }
+                if addAsRoommate {
+                    return RBBilling.canBookRoom(rm, bookings: allBookings)
+                }
+                return RBBilling.isRoomEmpty(roomId: rm.id, bookings: allBookings)
+            }
+            .sorted { $0.roomNumber.localizedStandardCompare($1.roomNumber) == .orderedAscending }
+    }
+
+    private var selectedRoom: RBRoom? {
+        allRooms.first { $0.id == roomId }
+    }
+
+    private var nonStayingTenants: [RBTenant] {
+        let activeTenantIds = Set(allBookings.filter { $0.status == "Active" }.map(\.tenantId))
+        return allTenants
+            .filter { !activeTenantIds.contains($0.id) }
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private var roomRemainingSlots: Int {
+        guard let rm = selectedRoom else { return 1 }
+        let cap = RentBookConstants.roomCapacity(for: rm.type)
+        let currentOcc = RBBilling.roomTenants(allBookings, roomId: rm.id).count
+        return max(1, cap - currentOcc)
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 if let bk = booking {
-                    Section("Assigned Room & Customer") {
-                        let bName = buildings.first { $0.id == bk.buildingId }?.name ?? ""
-                        let rNum = allRooms.first { $0.id == bk.roomId }?.roomNumber ?? ""
-                        let tName = tenants.first { $0.id == bk.tenantId }?.fullName ?? ""
-                        Text("\(bName) · Room \(rNum)").font(.headline)
-                        Text("Tenant: \(tName)").foregroundStyle(.secondary)
+                    Section("Booking") {
+                        let bName = buildings.first(where: { $0.id == bk.buildingId })?.name ?? ""
+                        let rNum = allRooms.first(where: { $0.id == bk.roomId })?.roomNumber ?? ""
+                        let tName = allTenants.first(where: { $0.id == bk.tenantId })?.fullName ?? ""
+                        Text("\(bName) · Room \(rNum)")
+                            .font(.headline)
+                        Text("Primary tenant: \(tName)")
+                            .foregroundStyle(RentBookTheme.mutedInk)
                     }
                 } else {
-                    Section("Room & Customer Selection") {
-                        if buildings.isEmpty || tenants.isEmpty {
-                            Text("Please add at least one Building, Room, and Tenant first.")
-                                .foregroundStyle(.secondary)
+                    Section("Room & Building") {
+                        Picker("Building", selection: $buildingId) {
+                            ForEach(buildings) { b in
+                                Text(b.name).tag(b.id)
+                            }
+                        }
+                        .onChange(of: buildingId) { _, _ in
+                            roomId = eligibleRooms.first?.id ?? ""
+                            syncDefaultsFromRoom()
+                        }
+
+                        if eligibleRooms.isEmpty {
+                            Text(addAsRoommate
+                                 ? "No rooms with open beds available in this building."
+                                 : "No available rooms in this building.")
+                            .foregroundStyle(RentBookTheme.mutedInk)
                         } else {
-                            Picker("Building *", selection: $buildingId) {
-                                ForEach(buildings) { b in
-                                    Text(b.name).tag(b.id)
+                            Picker("Room", selection: $roomId) {
+                                ForEach(eligibleRooms) { r in
+                                    let occ = RBBilling.roomTenants(allBookings, roomId: r.id).count
+                                    let cap = RentBookConstants.roomCapacity(for: r.type)
+                                    Text("Room \(r.roomNumber) — \(RBFormat.inr(r.rent)) (\(occ)/\(cap))")
+                                        .tag(r.id)
                                 }
                             }
-                            .onChange(of: buildingId) { _, _ in
-                                if !availableRoomsInBuilding.contains(where: { $0.id == roomId }) {
-                                    roomId = availableRoomsInBuilding.first?.id ?? ""
+                            .onChange(of: roomId) { _, _ in
+                                syncDefaultsFromRoom()
+                            }
+                        }
+                    }
+
+                    Section(addAsRoommate ? "Additional Tenant" : "Tenants") {
+                        if nonStayingTenants.isEmpty {
+                            Text("All registered tenants are currently staying in a room.")
+                                .font(.caption)
+                                .foregroundStyle(RentBookTheme.mutedInk)
+                        } else {
+                            Picker(addAsRoommate ? "Tenant *" : "Primary tenant *", selection: $primaryTenantId) {
+                                Text("Select tenant").tag("")
+                                ForEach(nonStayingTenants) { t in
+                                    Text("\(t.fullName) (\(t.contactNumber))").tag(t.id)
                                 }
                             }
 
-                            Picker("Available Room *", selection: $roomId) {
-                                if availableRoomsInBuilding.isEmpty {
-                                    Text("No available rooms").tag("")
-                                } else {
-                                    ForEach(availableRoomsInBuilding) { r in
-                                        Text("Room \(r.roomNumber) (\(r.type) · \(RBFormat.inr(r.rent))/mo)").tag(r.id)
+                            if !addAsRoommate {
+                                ForEach(extraRoommateIDs.indices, id: \.self) { idx in
+                                    HStack {
+                                        Picker("Roommate \(idx + 1)", selection: $extraRoommateIDs[idx]) {
+                                            Text("Select roommate").tag("")
+                                            ForEach(nonStayingTenants.filter { $0.id != primaryTenantId }) { t in
+                                                Text(t.fullName).tag(t.id)
+                                            }
+                                        }
+                                        Button(role: .destructive) {
+                                            extraRoommateIDs.remove(at: idx)
+                                        } label: {
+                                            Image(systemName: "minus.circle")
+                                        }
+                                    }
+                                }
+
+                                if 1 + extraRoommateIDs.count < roomRemainingSlots {
+                                    Button {
+                                        extraRoommateIDs.append("")
+                                    } label: {
+                                        Label("Add another tenant", systemImage: "person.badge.plus")
+                                            .foregroundStyle(RentBookTheme.primaryEmerald)
                                     }
                                 }
                             }
+                        }
 
-                            Picker("Customer / Tenant *", selection: $tenantId) {
-                                ForEach(tenants) { t in
-                                    Text("\(t.fullName)\(t.contactNumber.isEmpty ? "" : " · \(t.contactNumber)")").tag(t.id)
-                                }
-                            }
+                        Button {
+                            showInlineAddTenant = true
+                        } label: {
+                            Label("Add new tenant", systemImage: "plus.circle")
+                                .foregroundStyle(RentBookTheme.primaryEmerald)
                         }
                     }
                 }
 
-                Section("Stay & Reference") {
-                    DatePicker("Starting Date *", selection: $startDate, displayedComponents: .date)
-                    TextField("Advance Deposit ₹", text: $advanceDeposit).keyboardType(.decimalPad)
-                    TextField("Reference Person Name", text: $refName)
-                    TextField("Reference Contact", text: $refContact).keyboardType(.phonePad)
-                    TextField("Notes (optional)", text: $notes)
+                Section("Stay & Proration") {
+                    DatePicker("Start date *", selection: $startDate, displayedComponents: .date)
+
+                    if !addAsRoommate {
+                        TextField("Advance deposit ₹", text: $advanceDeposit)
+                            .keyboardType(.decimalPad)
+                        Toggle("Prorate first month rent (/30)", isOn: $prorateFirstMonth)
+
+                        if prorateFirstMonth, let rm = selectedRoom ?? allRooms.first(where: { $0.id == booking?.roomId }) {
+                            let proration = RBBilling.firstMonthRent(
+                                monthlyRent: rm.rent,
+                                joiningDate: RBFormat.isoDate(startDate)
+                            )
+                            HStack {
+                                Text(proration.map { "First-month rent (\($0.days) days)" } ?? "First-month rent (full month)")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(RentBookTheme.secondaryInk)
+                                Spacer()
+                                Text(RBFormat.inr(proration?.rent ?? rm.rent))
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(RentBookTheme.primaryEmerald)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+
+                if !addAsRoommate {
+                    Section("Electricity Billing") {
+                        Picker("Mode", selection: $electricityMode) {
+                            Text("Meter reading").tag("meter")
+                            Text("Fixed light bill").tag("fixed")
+                        }
+                        .pickerStyle(.segmented)
+
+                        if electricityMode == "fixed" {
+                            TextField("Fixed monthly electricity ₹", text: $fixedElectricity)
+                                .keyboardType(.decimalPad)
+
+                            let fixedVal = Double(fixedElectricity) ?? 0
+                            if prorateFirstMonth && fixedVal > 0 {
+                                let proration = RBBilling.firstMonthRent(
+                                    monthlyRent: fixedVal,
+                                    joiningDate: RBFormat.isoDate(startDate)
+                                )
+                                HStack {
+                                    Text(proration.map { "First-month fixed electricity (\($0.days) days)" } ?? "First-month fixed electricity (full month)")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(RentBookTheme.secondaryInk)
+                                    Spacer()
+                                    Text(RBFormat.inr(proration?.rent ?? fixedVal))
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(RentBookTheme.primaryEmerald)
+                                }
+                            }
+                        }
+                    }
+
+                    Section("Reference & Notes") {
+                        TextField("Reference person name", text: $refName)
+                        TextField("Reference contact", text: $refContact)
+                            .keyboardType(.phonePad)
+                        TextField("Notes (optional)", text: $notes)
+                    }
                 }
             }
-            .navigationTitle(booking == nil ? "Book a Room" : "Edit Booking")
+            .tint(RentBookTheme.primaryEmerald)
+            .navigationTitle(booking != nil ? "Edit booking" : (addAsRoommate ? "Add roommate" : "Book room"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Confirm") { save() }
-                        .disabled(booking == nil && (roomId.isEmpty || tenantId.isEmpty || buildingId.isEmpty))
+                    Button(booking == nil ? "Confirm" : "Save") { save() }
+                        .disabled(booking == nil && (roomId.isEmpty || primaryTenantId.isEmpty || buildingId.isEmpty))
+                }
+            }
+            .sheet(isPresented: $showInlineAddTenant) {
+                TenantEditorSheet(tenant: nil) { newID in
+                    if primaryTenantId.isEmpty {
+                        primaryTenantId = newID
+                    } else if let blankIdx = extraRoommateIDs.firstIndex(where: { $0.isEmpty }) {
+                        extraRoommateIDs[blankIdx] = newID
+                    }
                 }
             }
             .onAppear {
                 if let bk = booking {
                     let df = DateFormatter()
                     df.dateFormat = "yyyy-MM-dd"
+                    buildingId = bk.buildingId
+                    roomId = bk.roomId
                     startDate = df.date(from: bk.startDate) ?? Date()
-                    advanceDeposit = "\(Int(bk.advanceDeposit))"
+                    advanceDeposit = RBFormat.inrCompact(bk.advanceDeposit)
+                    electricityMode = bk.electricityMode == "fixed" ? "fixed" : "meter"
+                    fixedElectricity = RBFormat.inrCompact(bk.fixedElectricityAmount)
+                    prorateFirstMonth = bk.prorateFirstMonth
                     refName = bk.refName
                     refContact = bk.refContact
                     notes = bk.notes
                 } else {
                     let preRm = preRoomID.flatMap { rid in allRooms.first { $0.id == rid } }
                     buildingId = preRm?.buildingId ?? preBuildingID ?? buildings.first?.id ?? ""
-                    roomId = preRm?.id ?? availableRoomsInBuilding.first?.id ?? ""
-                    tenantId = preTenantID ?? tenants.first?.id ?? ""
+                    roomId = preRm?.id ?? eligibleRooms.first?.id ?? ""
+                    primaryTenantId = nonStayingTenants.first?.id ?? ""
+                    syncDefaultsFromRoom()
                 }
             }
         }
+    }
+
+    private func syncDefaultsFromRoom() {
+        guard booking == nil, let rm = selectedRoom else { return }
+        advanceDeposit = RBFormat.inrCompact(rm.advanceDeposit)
     }
 
     private func save() {
         let now = RBFormat.nowMs()
         let startISO = RBFormat.isoDate(startDate)
+        let actor = sync.activeActorLabel(context: context)
 
         if let bk = booking {
             bk.startDate = startISO
-            bk.advanceDeposit = Double(advanceDeposit) ?? 0
+            bk.advanceDeposit = max(0, Double(advanceDeposit) ?? 0)
+            bk.electricityMode = electricityMode
+            bk.fixedElectricityAmount = electricityMode == "fixed" ? max(0, Double(fixedElectricity) ?? 0) : 0
+            bk.prorateFirstMonth = prorateFirstMonth
             bk.refName = refName.trimmingCharacters(in: .whitespacesAndNewlines)
             bk.refContact = refContact.trimmingCharacters(in: .whitespacesAndNewlines)
             bk.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
             bk.updatedAt = now
         } else {
+            let role = addAsRoommate ? "Roommate" : "Primary"
+            let advVal = addAsRoommate ? 0 : max(0, Double(advanceDeposit) ?? 0)
+            let fixedVal = electricityMode == "fixed" ? max(0, Double(fixedElectricity) ?? 0) : 0
+
             context.insert(RBBooking(
                 buildingId: buildingId,
                 roomId: roomId,
-                tenantId: tenantId,
+                tenantId: primaryTenantId,
                 startDate: startISO,
-                advanceDeposit: Double(advanceDeposit) ?? 0,
+                advanceDeposit: advVal,
+                tenantRole: role,
+                electricityMode: addAsRoommate ? "meter" : electricityMode,
+                fixedElectricityAmount: addAsRoommate ? 0 : fixedVal,
+                prorateFirstMonth: addAsRoommate ? false : prorateFirstMonth,
                 refName: refName.trimmingCharacters(in: .whitespacesAndNewlines),
                 refContact: refContact.trimmingCharacters(in: .whitespacesAndNewlines),
                 notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
                 status: "Active",
-                createdBy: sync.activeActorLabel(context: context),
+                createdBy: actor,
                 createdAt: now,
                 updatedAt: now
             ))
-            if let tenant = tenants.first(where: { $0.id == tenantId }) {
-                tenant.buildingId = buildingId
-                tenant.updatedAt = now
+
+            if let pTen = allTenants.first(where: { $0.id == primaryTenantId }) {
+                pTen.buildingId = buildingId
+                pTen.updatedAt = now
             }
-            try? context.save()
-            RentBookStoreHelper.recalculateRoomStatus(context: context, roomId: roomId)
-        }
-        sync.scheduleSyncAfterLocalEdit(context: context)
-        dismiss()
-    }
-}
 
-struct VacateBookingSheet: View {
-    @Environment(\.modelContext) private var context
-    @Environment(\.dismiss) private var dismiss
-    @Environment(SyncCoordinator.self) private var sync
-
-    let booking: RBBooking
-
-    @State private var moveOutDate = Date()
-    @State private var vacateNotes = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("End Stay & Mark Room Available") {
-                    DatePicker("Move-Out Date", selection: $moveOutDate, displayedComponents: .date)
-                    TextField("Settlement / Deposit Notes", text: $vacateNotes)
-                }
-            }
-            .navigationTitle("End Stay")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Confirm Vacate") {
-                        let now = RBFormat.nowMs()
-                        booking.status = "Vacated"
-                        booking.moveOutDate = RBFormat.isoDate(moveOutDate)
-                        booking.vacateNotes = vacateNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-                        booking.vacatedBy = sync.activeActorLabel(context: context)
-                        booking.updatedAt = now
-                        try? context.save()
-                        RentBookStoreHelper.recalculateRoomStatus(context: context, roomId: booking.roomId)
-                        sync.scheduleSyncAfterLocalEdit(context: context)
-                        dismiss()
+            if !addAsRoommate {
+                let uniqueRoommates = Array(Set(extraRoommateIDs.filter { !$0.isEmpty && $0 != primaryTenantId }))
+                for rmTenantID in uniqueRoommates {
+                    context.insert(RBBooking(
+                        buildingId: buildingId,
+                        roomId: roomId,
+                        tenantId: rmTenantID,
+                        startDate: startISO,
+                        advanceDeposit: 0,
+                        tenantRole: "Roommate",
+                        electricityMode: electricityMode,
+                        fixedElectricityAmount: fixedVal,
+                        prorateFirstMonth: false,
+                        status: "Active",
+                        createdBy: actor,
+                        createdAt: now,
+                        updatedAt: now
+                    ))
+                    if let rTen = allTenants.first(where: { $0.id == rmTenantID }) {
+                        rTen.buildingId = buildingId
+                        rTen.updatedAt = now
                     }
                 }
             }
+
+            try? context.save()
+            RentBookStoreHelper.recalculateRoomStatus(context: context, roomId: roomId)
+            RentBookStoreHelper.generateDueBills(context: context, actor: actor)
         }
+
+        sync.scheduleSyncAfterLocalEdit(context: context)
+        dismiss()
     }
 }
