@@ -4,5 +4,5 @@
 // 2) Set GOOGLE_REVERSED_CLIENT_ID to: com.googleusercontent.apps.YOUR_ID
 // Note: In .xcconfig, "//" starts a comment, so keep values plain as shown below.
 
-GOOGLE_CLIENT_ID =
-GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.rentbook-placeholder
+GOOGLE_CLIENT_ID = 654887542380-u9h5cucnak426lkqev7daul9v1ic0odo.apps.googleusercontent.com
+GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.654887542380-u9h5cucnak426lkqev7daul9v1ic0odo
