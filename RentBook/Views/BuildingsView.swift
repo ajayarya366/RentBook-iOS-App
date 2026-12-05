@@ -99,25 +99,6 @@ struct BuildingsView: View {
                                         Text("\(bRooms.count) rooms · \(occ) occupied · \(avail) available")
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(RentBookTheme.mutedInk)
-                                        if !bRooms.isEmpty {
-                                            GeometryReader { geo in
-                                                let ratio = Double(occ) / Double(bRooms.count)
-                                                ZStack(alignment: .leading) {
-                                                    Capsule().fill(RentBookTheme.mutedBg)
-                                                    Capsule()
-                                                        .fill(
-                                                            LinearGradient(
-                                                                colors: [RentBookTheme.heroEnd, RentBookTheme.primaryEmerald],
-                                                                startPoint: .leading,
-                                                                endPoint: .trailing
-                                                            )
-                                                        )
-                                                        .frame(width: geo.size.width * ratio)
-                                                }
-                                            }
-                                            .frame(height: 4)
-                                            .padding(.top, 2)
-                                        }
                                     }
 
                                     Spacer()
