@@ -3,25 +3,25 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-// MARK: - Royal Sapphire Blue & Cool Ice-Slate Design Tokens
+// MARK: - Midnight Dark Blue & Cool Slate Design Tokens
 
 enum RentBookTheme {
-    static let primaryEmerald = Color(red: 29.0 / 255.0, green: 78.0 / 255.0, blue: 216.0 / 255.0)    // #1D4ED8
-    static let heroStart = Color(red: 30.0 / 255.0, green: 58.0 / 255.0, blue: 138.0 / 255.0)          // #1E3A8A
-    static let heroEnd = Color(red: 37.0 / 255.0, green: 99.0 / 255.0, blue: 235.0 / 255.0)            // #2563EB
-    static let secondaryMint = Color(red: 219.0 / 255.0, green: 234.0 / 255.0, blue: 254.0 / 255.0)  // #DBEAFE
-    static let secondaryInk = Color(red: 30.0 / 255.0, green: 58.0 / 255.0, blue: 138.0 / 255.0)       // #1E3A8A
-    static let softBlue = Color(red: 239.0 / 255.0, green: 246.0 / 255.0, blue: 255.0 / 255.0)       // #EFF6FF
-    static let softBlueBorder = Color(red: 191.0 / 255.0, green: 219.0 / 255.0, blue: 254.0 / 255.0) // #BFDBFE
-    static let canvasBg = Color(red: 244.0 / 255.0, green: 247.0 / 255.0, blue: 251.0 / 255.0)       // #F4F7FB
+    static let primaryEmerald = Color(red: 18.0 / 255.0, green: 50.0 / 255.0, blue: 107.0 / 255.0)    // #12326B
+    static let heroStart = Color(red: 9.0 / 255.0, green: 27.0 / 255.0, blue: 62.0 / 255.0)           // #091B3E
+    static let heroEnd = Color(red: 27.0 / 255.0, green: 67.0 / 255.0, blue: 143.0 / 255.0)           // #1B438F
+    static let secondaryMint = Color(red: 220.0 / 255.0, green: 231.0 / 255.0, blue: 250.0 / 255.0)   // #DCE7FA
+    static let secondaryInk = Color(red: 11.0 / 255.0, green: 34.0 / 255.0, blue: 77.0 / 255.0)       // #0B224D
+    static let softBlue = Color(red: 238.0 / 255.0, green: 244.0 / 255.0, blue: 255.0 / 255.0)        // #EEF4FF
+    static let softBlueBorder = Color(red: 187.0 / 255.0, green: 208.0 / 255.0, blue: 245.0 / 255.0)  // #BBD0F5
+    static let canvasBg = Color(red: 243.0 / 255.0, green: 246.0 / 255.0, blue: 250.0 / 255.0)        // #F3F6FA
     static let cardBg = Color.white
-    static let mutedBg = Color(red: 235.0 / 255.0, green: 241.0 / 255.0, blue: 248.0 / 255.0)        // #EBF1F8
-    static let mutedInk = Color(red: 82.0 / 255.0, green: 101.0 / 255.0, blue: 125.0 / 255.0)        // #52657D
-    static let borderWarm = Color(red: 220.0 / 255.0, green: 229.0 / 255.0, blue: 242.0 / 255.0)     // #DCE5F2
-    static let accentAmber = Color(red: 245.0 / 255.0, green: 158.0 / 255.0, blue: 11.0 / 255.0)     // #F59E0B
-    static let successGreen = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0)     // #16A34A
-    static let destructiveRed = Color(red: 220.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0)    // #DC2626
-    static let ink = Color(red: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0)                // #0F172A
+    static let mutedBg = Color(red: 232.0 / 255.0, green: 238.0 / 255.0, blue: 247.0 / 255.0)         // #E8EEF7
+    static let mutedInk = Color(red: 77.0 / 255.0, green: 96.0 / 255.0, blue: 125.0 / 255.0)          // #4D607D
+    static let borderWarm = Color(red: 214.0 / 255.0, green: 224.0 / 255.0, blue: 238.0 / 255.0)      // #D6E0EE
+    static let accentAmber = Color(red: 245.0 / 255.0, green: 158.0 / 255.0, blue: 11.0 / 255.0)      // #F59E0B
+    static let successGreen = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0)      // #16A34A
+    static let destructiveRed = Color(red: 220.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0)     // #DC2626
+    static let ink = Color(red: 9.0 / 255.0, green: 22.0 / 255.0, blue: 46.0 / 255.0)                 // #09162E
 
     static let paidGreenBg = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0).opacity(0.14)
     static let paidGreenText = Color(red: 21.0 / 255.0, green: 128.0 / 255.0, blue: 61.0 / 255.0)
@@ -1192,8 +1192,8 @@ struct RBSettingsDTO: Codable {
     var updatedAt: Int64
 
     static let defaultUsers: [RBUserSlot] = [
-        RBUserSlot(id: "u1", name: "Owner (User 1)", role: "Admin", colorHex: "#1D4ED8"),
-        RBUserSlot(id: "u2", name: "Partner (User 2)", role: "Co-Owner", colorHex: "#2563EB"),
+        RBUserSlot(id: "u1", name: "Owner (User 1)", role: "Admin", colorHex: "#12326B"),
+        RBUserSlot(id: "u2", name: "Partner (User 2)", role: "Co-Owner", colorHex: "#1B438F"),
         RBUserSlot(id: "u3", name: "Manager (User 3)", role: "Caretaker", colorHex: "#B4690E")
     ]
 

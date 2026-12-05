@@ -3,14 +3,14 @@ import Foundation
 import UIKit
 
 enum ReceiptRenderer {
-    private static let emeraldDeep = UIColor(red: 30.0 / 255.0, green: 58.0 / 255.0, blue: 138.0 / 255.0, alpha: 1.0)
-    private static let emeraldMid = UIColor(red: 29.0 / 255.0, green: 78.0 / 255.0, blue: 216.0 / 255.0, alpha: 1.0)
-    private static let emeraldEnd = UIColor(red: 37.0 / 255.0, green: 99.0 / 255.0, blue: 235.0 / 255.0, alpha: 1.0)
-    private static let canvasCream = UIColor(red: 244.0 / 255.0, green: 247.0 / 255.0, blue: 251.0 / 255.0, alpha: 1.0)
-    private static let warmBorder = UIColor(red: 220.0 / 255.0, green: 229.0 / 255.0, blue: 242.0 / 255.0, alpha: 1.0)
-    private static let mintFill = UIColor(red: 219.0 / 255.0, green: 234.0 / 255.0, blue: 254.0 / 255.0, alpha: 1.0)
-    private static let inkPrimary = UIColor(red: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0, alpha: 1.0)
-    private static let inkMuted = UIColor(red: 82.0 / 255.0, green: 101.0 / 255.0, blue: 125.0 / 255.0, alpha: 1.0)
+    private static let emeraldDeep = UIColor(red: 9.0 / 255.0, green: 27.0 / 255.0, blue: 62.0 / 255.0, alpha: 1.0)
+    private static let emeraldMid = UIColor(red: 18.0 / 255.0, green: 50.0 / 255.0, blue: 107.0 / 255.0, alpha: 1.0)
+    private static let emeraldEnd = UIColor(red: 27.0 / 255.0, green: 67.0 / 255.0, blue: 143.0 / 255.0, alpha: 1.0)
+    private static let canvasCream = UIColor(red: 243.0 / 255.0, green: 246.0 / 255.0, blue: 250.0 / 255.0, alpha: 1.0)
+    private static let warmBorder = UIColor(red: 214.0 / 255.0, green: 224.0 / 255.0, blue: 238.0 / 255.0, alpha: 1.0)
+    private static let mintFill = UIColor(red: 220.0 / 255.0, green: 231.0 / 255.0, blue: 250.0 / 255.0, alpha: 1.0)
+    private static let inkPrimary = UIColor(red: 9.0 / 255.0, green: 22.0 / 255.0, blue: 46.0 / 255.0, alpha: 1.0)
+    private static let inkMuted = UIColor(red: 77.0 / 255.0, green: 96.0 / 255.0, blue: 125.0 / 255.0, alpha: 1.0)
     private static let greenSuccess = UIColor(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0, alpha: 1.0)
     private static let redDestructive = UIColor(red: 220.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0, alpha: 1.0)
 
