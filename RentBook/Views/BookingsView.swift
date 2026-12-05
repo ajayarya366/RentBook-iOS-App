@@ -14,6 +14,7 @@ struct BookingsView: View {
     let onShowAccountSheet: () -> Void
 
     @State private var subTab = "Current" // Current | Past
+    @State private var searchText = ""
     @State private var showNewBooking = false
     @State private var editingBooking: RBBooking?
     @State private var vacatingRoom: RBRoom?
@@ -22,13 +23,20 @@ struct BookingsView: View {
         buildings.first { $0.id == selectedBuildingID }
     }
 
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var primaryBookingsInBuilding: [RBBooking] {
         guard let bldg = activeSelectedBuilding else { return [] }
-        return RBBilling.roomBookings(bookings)
-            .filter { bk in
-                bk.buildingId == bldg.id &&
-                (subTab == "Current" ? bk.status == "Active" : bk.status != "Active")
-            }
+        let scoped = RBBilling.roomBookings(bookings).filter { $0.buildingId == bldg.id }
+        if isSearching {
+            let tMap = Dictionary(uniqueKeysWithValues: tenants.map { ($0.id, $0) })
+            let rMap = Dictionary(uniqueKeysWithValues: rooms.map { ($0.id, $0) })
+            return RBBilling.searchBookingsAcrossStatuses(scoped, search: searchText, tenantsById: tMap, roomsById: rMap)
+        }
+        return scoped
+            .filter { bk in (subTab == "Current" ? bk.status == "Active" : bk.status != "Active") }
             .sorted { $0.createdAt > $1.createdAt }
     }
 
@@ -45,6 +53,37 @@ struct BookingsView: View {
                             message: "Choose a building above to view current or past room bookings."
                         )
                     } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass")
+                                    .foregroundStyle(RentBookTheme.mutedInk)
+                                TextField("Search tenant name or room number", text: $searchText)
+                                    .textInputAutocapitalization(.never)
+                                if !searchText.isEmpty {
+                                    Button {
+                                        searchText = ""
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundStyle(RentBookTheme.mutedInk)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(RentBookTheme.cardBg)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(RentBookTheme.borderWarm, lineWidth: 1)
+                            )
+
+                            if isSearching {
+                                Text("Showing current and past tenants for this search.")
+                                    .font(.caption)
+                                    .foregroundStyle(RentBookTheme.mutedInk)
+                            }
+                        }
+
                         HStack(spacing: 10) {
                             Picker("Stay Status", selection: $subTab) {
                                 Text("Current").tag("Current")
@@ -68,10 +107,14 @@ struct BookingsView: View {
                         if primaryBookingsInBuilding.isEmpty {
                             EmptyPromptCard(
                                 systemImage: "key",
-                                title: subTab == "Current" ? "No active bookings in \(activeSelectedBuilding?.name ?? "")" : "No past bookings yet",
-                                message: subTab == "Current"
-                                    ? "Tap Book to assign a tenant to an available room with prorated first-month rent."
-                                    : "Ended stays and move-out settlement notes are preserved here."
+                                title: isSearching
+                                    ? "No current or past tenant matches \"\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))\"."
+                                    : (subTab == "Current" ? "No active bookings in \(activeSelectedBuilding?.name ?? "")" : "No past bookings yet"),
+                                message: isSearching
+                                    ? "Try a different tenant name or room number."
+                                    : (subTab == "Current"
+                                        ? "Tap Book to assign a tenant to an available room with prorated first-month rent."
+                                        : "Ended stays and move-out dates are preserved here.")
                             )
                         } else {
                             ForEach(primaryBookingsInBuilding) { bk in
@@ -107,14 +150,24 @@ struct BookingsView: View {
         let roommatesCount = max(0, activeOccupants.count - 1)
 
         return VStack(alignment: .leading, spacing: 8) {
+            if isSearching {
+                StatusPill(
+                    text: isCur ? "Current tenant" : "Past tenant",
+                    style: isCur ? .emerald : .neutral
+                )
+            }
             HStack(spacing: 10) {
                 TenantAvatarView(name: tenant?.fullName ?? "T", photoData: tenant?.photoData, size: 42)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Room \(room?.roomNumber ?? "—") booked on \(RBFormat.dateDisplay(bk.startDate)) by \(tenant?.fullName ?? "Tenant")")
+                    Text(
+                        isCur
+                            ? "Room \(room?.roomNumber ?? "—") booked on \(RBFormat.dateDisplay(bk.startDate)) by \(tenant?.fullName ?? "Tenant")"
+                            : "Room \(room?.roomNumber ?? "—") booked on \(RBFormat.dateDisplay(bk.startDate)) by \(tenant?.fullName ?? "Tenant") and vacant on \(bk.moveOutDate.isEmpty ? "—" : RBFormat.dateDisplay(bk.moveOutDate))"
+                    )
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(RentBookTheme.ink)
                     HStack(spacing: 6) {
-                        Text("Advance \(RBFormat.inr(bk.advanceDeposit))")
+                        Text("Paid deposit \(RBFormat.inr(bk.advanceDeposit))")
                         if roommatesCount > 0 {
                             Text("· +\(roommatesCount) roommate\(roommatesCount > 1 ? "s" : "")")
                         }
@@ -220,7 +273,7 @@ struct BookingEditorSheet: View {
             .filter { rm in
                 guard rm.buildingId == buildingId else { return false }
                 if addAsRoommate {
-                    return RBBilling.canBookRoom(rm, bookings: allBookings)
+                    return true
                 }
                 return RBBilling.isRoomEmpty(roomId: rm.id, bookings: allBookings)
             }
@@ -236,13 +289,6 @@ struct BookingEditorSheet: View {
         return allTenants
             .filter { !activeTenantIds.contains($0.id) }
             .sorted { $0.createdAt > $1.createdAt }
-    }
-
-    private var roomRemainingSlots: Int {
-        guard let rm = selectedRoom else { return 1 }
-        let cap = RentBookConstants.roomCapacity(for: rm.type)
-        let currentOcc = RBBilling.roomTenants(allBookings, roomId: rm.id).count
-        return max(1, cap - currentOcc)
     }
 
     var body: some View {
@@ -271,16 +317,13 @@ struct BookingEditorSheet: View {
                         }
 
                         if eligibleRooms.isEmpty {
-                            Text(addAsRoommate
-                                 ? "No rooms with open beds available in this building."
-                                 : "No available rooms in this building.")
+                            Text("No available rooms in this building.")
                             .foregroundStyle(RentBookTheme.mutedInk)
                         } else {
                             Picker("Room", selection: $roomId) {
                                 ForEach(eligibleRooms) { r in
                                     let occ = RBBilling.roomTenants(allBookings, roomId: r.id).count
-                                    let cap = RentBookConstants.roomCapacity(for: r.type)
-                                    Text("Room \(r.roomNumber) — \(RBFormat.inr(r.rent)) (\(occ)/\(cap))")
+                                    Text("Room \(r.roomNumber) — \(RBFormat.inr(r.rent))\(occ > 0 ? " (\(occ) staying)" : "")")
                                         .tag(r.id)
                                 }
                             }
@@ -320,7 +363,7 @@ struct BookingEditorSheet: View {
                                     }
                                 }
 
-                                if 1 + extraRoommateIDs.count < roomRemainingSlots {
+                                if 1 + extraRoommateIDs.count < nonStayingTenants.count {
                                     Button {
                                         extraRoommateIDs.append("")
                                     } label: {
@@ -344,7 +387,7 @@ struct BookingEditorSheet: View {
                     DatePicker("Start date *", selection: $startDate, displayedComponents: .date)
 
                     if !addAsRoommate {
-                        TextField("Advance deposit ₹", text: $advanceDeposit)
+                        TextField("Paid deposit ₹", text: $advanceDeposit)
                             .keyboardType(.decimalPad)
                         Toggle("Prorate first month rent (/30)", isOn: $prorateFirstMonth)
 

@@ -217,11 +217,13 @@ struct RoomActionsSheet: View {
     let building: RBBuilding?
     let onNavigateToBill: (String) -> Void
 
+    @Query(filter: #Predicate<RBBuilding> { $0.deletedAt == nil }) private var allBuildings: [RBBuilding]
     @Query(filter: #Predicate<RBBooking> { $0.deletedAt == nil }) private var bookings: [RBBooking]
     @Query(filter: #Predicate<RBTenant> { $0.deletedAt == nil }) private var tenants: [RBTenant]
     @Query(filter: #Predicate<RBMonthlyBill> { $0.deletedAt == nil }) private var bills: [RBMonthlyBill]
 
     @State private var showBookRoom = false
+    @State private var showAllMonthReadings = false
     @State private var showGenerateBill = false
     @State private var showRoomDetails = false
     @State private var showVacantRoom = false
@@ -236,12 +238,8 @@ struct RoomActionsSheet: View {
         RBBilling.isRoomEmpty(roomId: room.id, bookings: bookings)
     }
 
-    private var canAddMore: Bool {
-        RBBilling.canBookRoom(room, bookings: bookings)
-    }
-
-    private var capLimit: Int {
-        RentBookConstants.roomCapacity(for: room.type)
+    private var effectiveBuilding: RBBuilding? {
+        building ?? allBuildings.first { $0.id == room.buildingId }
     }
 
     var body: some View {
@@ -266,7 +264,7 @@ struct RoomActionsSheet: View {
                     HStack(spacing: 12) {
                         detailChip(label: "Rent", value: RBFormat.inr(room.rent))
                         detailChip(label: "Rate", value: "\(RBFormat.inr(room.electricityRate))/u")
-                        detailChip(label: "Capacity", value: "\(activeRoomTenants.count)/\(capLimit)")
+                        detailChip(label: "Tenants", value: "\(activeRoomTenants.count) staying")
                     }
                     .padding(.vertical, 4)
                 }
@@ -313,17 +311,30 @@ struct RoomActionsSheet: View {
                 }
 
                 Section("Actions") {
-                    if canAddMore {
+                    if isEmpty {
                         Button {
                             showBookRoom = true
                         } label: {
-                            Label(
-                                isEmpty ? "Book room" : "Add tenant (\(activeRoomTenants.count)/\(capLimit))",
-                                systemImage: isEmpty ? "key.fill" : "person.badge.plus"
-                            )
+                            Label("Book room", systemImage: "key.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(RentBookTheme.primaryEmerald)
+                        }
+                    }
+
+                    Button {
+                        showBookRoom = true
+                    } label: {
+                        Label("Add tenant", systemImage: "person.badge.plus")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(RentBookTheme.primaryEmerald)
-                        }
+                    }
+
+                    Button {
+                        showAllMonthReadings = true
+                    } label: {
+                        Label("All month readings", systemImage: "tablecells")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(RentBookTheme.primaryEmerald)
                     }
 
                     if !isEmpty {
@@ -347,7 +358,7 @@ struct RoomActionsSheet: View {
                     Button {
                         showRoomDetails = true
                     } label: {
-                        Label("View details & history", systemImage: "info.circle")
+                        Label("View details", systemImage: "info.circle")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(RentBookTheme.ink)
                     }
@@ -368,6 +379,11 @@ struct RoomActionsSheet: View {
                     preRoomID: room.id,
                     addAsRoommate: !isEmpty
                 )
+            }
+            .sheet(isPresented: $showAllMonthReadings) {
+                if let bldg = effectiveBuilding {
+                    MeterReadingHistorySheet(building: bldg, scopedRoomID: room.id)
+                }
             }
             .sheet(isPresented: $showGenerateBill) {
                 BillEditorSheet(editBill: nil, preRoomID: room.id)
@@ -422,15 +438,22 @@ struct RoomDetailsSheet: View {
     @Query(filter: #Predicate<RBBooking> { $0.deletedAt == nil }) private var bookings: [RBBooking]
     @Query(filter: #Predicate<RBTenant> { $0.deletedAt == nil }) private var tenants: [RBTenant]
     @Query(filter: #Predicate<RBMonthlyBill> { $0.deletedAt == nil }) private var bills: [RBMonthlyBill]
+    @Query(filter: #Predicate<RBBookingDeposit> { $0.deletedAt == nil }) private var bookingDeposits: [RBBookingDeposit]
 
     @State private var showEditRoom = false
     @State private var showEditElectricity = false
     @State private var showHistory = false
+    @State private var showDepositBreakdown = false
+    @State private var showAddDeposit = false
     @State private var confirmDelete = false
     @State private var deleteBlocked = false
 
+    private var activeRoomTenants: [RBBooking] {
+        RBBilling.roomTenants(bookings, roomId: room.id)
+    }
+
     private var primaryBooking: RBBooking? {
-        RBBilling.roomTenants(bookings, roomId: room.id).first(where: { RBBilling.isPrimaryBilling($0) })
+        activeRoomTenants.first(where: { RBBilling.isPrimaryBilling($0) })
     }
 
     private var roomBills: [RBMonthlyBill] {
@@ -440,22 +463,87 @@ struct RoomDetailsSheet: View {
     }
 
     var body: some View {
+        let primaryTenant = primaryBooking.flatMap { bk in tenants.first { $0.id == bk.tenantId } }
+        let extraDeposits = primaryBooking.map { bk in bookingDeposits.filter { $0.bookingId == bk.id } } ?? []
+        let depositSummary = primaryBooking.map { RBBilling.bookingDeposits(booking: $0, extra: extraDeposits) }
+
         NavigationStack {
             List {
-                Section("Room configuration") {
-                    LabeledContent("Building", value: building?.name ?? "—")
-                    LabeledContent("Room number", value: room.roomNumber)
-                    LabeledContent("Type", value: "\(room.type) (\(RentBookConstants.roomCapacity(for: room.type)) people max)")
-                    LabeledContent("Monthly rent", value: RBFormat.inr(room.rent))
-                    LabeledContent("Advance deposit", value: RBFormat.inr(primaryBooking?.advanceDeposit ?? room.advanceDeposit))
+                Section("Room") {
+                    HStack {
+                        StatusPill(
+                            text: activeRoomTenants.isEmpty ? "Available" : "Occupied",
+                            style: activeRoomTenants.isEmpty ? .emerald : .green
+                        )
+                        Spacer()
+                        Text(room.type)
+                            .font(.subheadline)
+                            .foregroundStyle(RentBookTheme.mutedInk)
+                        Button {
+                            showEditRoom = true
+                        } label: {
+                            Label("Edit", systemImage: "pencil")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if let bk = primaryBooking, let summary = depositSummary {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Starting date- \(RBFormat.dateDisplay(bk.startDate)) · By \(primaryTenant?.fullName ?? "—")")
+                                .font(.caption)
+                                .foregroundStyle(RentBookTheme.mutedInk)
+                            HStack(spacing: 4) {
+                                Text("Paid deposit-")
+                                    .font(.subheadline)
+                                    .foregroundStyle(RentBookTheme.mutedInk)
+                                Button {
+                                    showDepositBreakdown = true
+                                } label: {
+                                    Text(RBFormat.inr(summary.total))
+                                        .font(.subheadline.weight(.bold))
+                                        .underline()
+                                        .foregroundStyle(RentBookTheme.primaryEmerald)
+                                }
+                                Spacer()
+                                Button {
+                                    showAddDeposit = true
+                                } label: {
+                                    Label("Add deposit", systemImage: "plus")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
+                Section("Current tenants") {
+                    if activeRoomTenants.isEmpty {
+                        Text("No one staying right now.")
+                            .foregroundStyle(RentBookTheme.mutedInk)
+                    } else {
+                        ForEach(activeRoomTenants) { bk in
+                            let ten = tenants.first { $0.id == bk.tenantId }
+                            HStack {
+                                Text(ten?.fullName ?? "Tenant")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Text("since \(RBFormat.dateDisplay(bk.startDate))")
+                                    .font(.caption)
+                                    .foregroundStyle(RentBookTheme.mutedInk)
+                            }
+                        }
+                    }
                 }
 
                 Section("Electricity billing") {
                     if let bk = primaryBooking, bk.electricityMode == "fixed" {
-                        LabeledContent("Billing mode", value: "Fixed light bill")
+                        LabeledContent("Electricity bill type", value: "Fixed light bill")
                         LabeledContent("Fixed monthly amount", value: RBFormat.inr(bk.fixedElectricityAmount))
                     } else {
-                        LabeledContent("Billing mode", value: "Meter reading")
+                        LabeledContent("Electricity bill type", value: "Meter reading")
                         LabeledContent("Rate per unit", value: "\(RBFormat.inr(room.electricityRate))/unit")
                         LabeledContent("Last meter reading", value: "\(RBFormat.inrCompact(room.lastMeterReading))")
                     }
@@ -466,7 +554,7 @@ struct RoomDetailsSheet: View {
                     Button {
                         showEditElectricity = true
                     } label: {
-                        Label("Edit electricity billing", systemImage: "bolt.circle")
+                        Label("Electricity bill type", systemImage: "bolt.circle")
                             .foregroundStyle(RentBookTheme.primaryEmerald)
                     }
                 }
@@ -541,6 +629,18 @@ struct RoomDetailsSheet: View {
             .sheet(isPresented: $showHistory) {
                 RoomHistorySheet(room: room)
             }
+            .sheet(isPresented: $showDepositBreakdown) {
+                if let bk = primaryBooking {
+                    let extras = bookingDeposits.filter { $0.bookingId == bk.id }
+                    let summary = RBBilling.bookingDeposits(booking: bk, extra: extras)
+                    PaidDepositBreakdownSheet(entries: summary.entries, total: summary.total)
+                }
+            }
+            .sheet(isPresented: $showAddDeposit) {
+                if let bk = primaryBooking {
+                    AddDepositSheet(booking: bk)
+                }
+            }
             .alert("Cannot Delete Room", isPresented: $deleteBlocked) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -575,8 +675,8 @@ struct EditElectricityBillingSheet: View {
         NavigationStack {
             Form {
                 if activePrimaryBooking != nil {
-                    Section("Billing Mode") {
-                        Picker("Electricity billing", selection: $mode) {
+                    Section("Electricity bill type") {
+                        Picker("Electricity bill type", selection: $mode) {
                             Text("Meter reading").tag("meter")
                             Text("Fixed light bill").tag("fixed")
                         }
@@ -597,7 +697,7 @@ struct EditElectricityBillingSheet: View {
                 }
             }
             .tint(RentBookTheme.primaryEmerald)
-            .navigationTitle("Electricity Billing")
+            .navigationTitle("Electricity bill type")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -724,7 +824,7 @@ struct RoomHistorySheet: View {
                                 .joined(separator: ", ")
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Text(coNames.isEmpty ? "Tenant 1 · \(primaryName)" : "Tenant 1 · \(primaryName) (\(coNames))")
+                                    Text(coNames.isEmpty ? primaryName : "\(primaryName) (\(coNames))")
                                         .font(.subheadline.weight(.bold))
                                     Spacer()
                                     StatusPill(
@@ -766,7 +866,7 @@ struct RoomHistorySheet: View {
                                     ledgerHeaderCell("Light bill", width: 92)
                                     ledgerHeaderCell("Rent", width: 108)
                                     ledgerHeaderCell("Last due", width: 92)
-                                    ledgerHeaderCell("Paid amount (with date)", width: 174)
+                                    ledgerHeaderCell("Paid amount", width: 174)
                                     ledgerHeaderCell("Current due", width: 98)
                                     ledgerHeaderCell("Month", width: 118)
                                 }
@@ -888,6 +988,118 @@ struct RemoveRoomTenantSheet: View {
     }
 }
 
+struct PaidDepositBreakdownSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let entries: [RBBilling.BookingDepositEntry]
+    let total: Double
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if entries.isEmpty {
+                    Text("No deposits paid.")
+                        .foregroundStyle(RentBookTheme.mutedInk)
+                } else {
+                    ForEach(entries) { entry in
+                        HStack {
+                            Text(RBFormat.inr(entry.amount))
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text("(\(RBFormat.dateDisplay(entry.paidOn)))")
+                                .font(.caption)
+                                .foregroundStyle(RentBookTheme.mutedInk)
+                        }
+                    }
+                }
+                Section {
+                    HStack {
+                        Text("Total")
+                            .font(.subheadline.weight(.bold))
+                        Spacer()
+                        Text(RBFormat.inr(total))
+                            .font(.subheadline.weight(.bold))
+                    }
+                }
+            }
+            .navigationTitle("Paid deposit")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+}
+
+struct AddDepositSheet: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Environment(SyncCoordinator.self) private var sync
+
+    let booking: RBBooking
+
+    @State private var amount = ""
+    @State private var paidDate = Date()
+    @State private var errText = ""
+
+    private var startDayDate: Date {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        df.locale = Locale(identifier: "en_US_POSIX")
+        return df.date(from: booking.startDate) ?? Date()
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Add deposit") {
+                    TextField("Paid deposit ₹", text: $amount)
+                        .keyboardType(.decimalPad)
+                    DatePicker("Date", selection: $paidDate, in: startDayDate...Date(), displayedComponents: .date)
+                }
+                if !errText.isEmpty {
+                    Section {
+                        Text(errText)
+                            .font(.caption)
+                            .foregroundStyle(RentBookTheme.destructiveRed)
+                    }
+                }
+            }
+            .tint(RentBookTheme.primaryEmerald)
+            .navigationTitle("Add deposit")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save deposit") { save() } }
+            }
+        }
+    }
+
+    private func save() {
+        let amt = RBBilling.round2(Double(amount) ?? 0)
+        let paidIso = RBFormat.isoDate(paidDate)
+        let today = RBFormat.isoDate()
+        guard amt.isFinite, amt > 0 else {
+            errText = "Enter a valid deposit amount"
+            return
+        }
+        guard paidIso >= booking.startDate, paidIso <= today else {
+            errText = "Choose a deposit date between the starting date and today"
+            return
+        }
+        let now = RBFormat.nowMs()
+        context.insert(RBBookingDeposit(
+            bookingId: booking.id,
+            amount: amt,
+            paidOn: paidIso,
+            createdAt: now,
+            updatedAt: now
+        ))
+        try? context.save()
+        sync.scheduleSyncAfterLocalEdit(context: context)
+        dismiss()
+    }
+}
+
 struct VacantRoomSheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -898,26 +1110,73 @@ struct VacantRoomSheet: View {
     @Query(filter: #Predicate<RBBooking> { $0.deletedAt == nil }) private var bookings: [RBBooking]
     @Query(filter: #Predicate<RBTenant> { $0.deletedAt == nil }) private var tenants: [RBTenant]
 
-    @State private var moveOutDate = Date()
-    @State private var note = ""
+    @State private var periodChoice = "" // "" | "today" | "month_end"
+    @State private var currentReading = ""
+    @State private var errorMsg = ""
 
     private var activeStays: [RBBooking] {
-        bookings.filter { $0.roomId == room.id && $0.status == "Active" }
+        RBBilling.roomTenants(bookings, roomId: room.id)
+    }
+
+    private var primaryStay: RBBooking? {
+        activeStays.first(where: { RBBilling.isPrimaryBilling($0) })
     }
 
     var body: some View {
+        let today = RBFormat.isoDate()
+        let selectedPeriod = RBBilling.VacancyBillPeriod(rawValue: periodChoice)
+        let primaryTenant = primaryStay.flatMap { bk in tenants.first { $0.id == bk.tenantId } }
+        let rentPreview = primaryStay.flatMap { bk in
+            selectedPeriod.map { RBBilling.vacancyBillCharge(monthly: room.rent, joining: bk.startDate, prorate: bk.prorateFirstMonth, todayIso: today, period: $0) }
+        }
+        let fixedPreview = (primaryStay?.electricityMode == "fixed" ? primaryStay : nil).flatMap { bk in
+            selectedPeriod.map { RBBilling.vacancyFixedElectricity(monthly: bk.fixedElectricityAmount, joining: bk.startDate, todayIso: today, period: $0) }
+        }
+        let numReading = Double(currentReading.trimmingCharacters(in: .whitespacesAndNewlines))
+        let canConfirm = selectedPeriod != nil && (numReading ?? -1) >= 0
+
         NavigationStack {
             Form {
-                Section("Occupants leaving Room \(room.roomNumber)") {
-                    ForEach(activeStays) { bk in
-                        let t = tenants.first(where: { $0.id == bk.tenantId })
-                        Text(t?.fullName ?? "Tenant")
-                            .font(.subheadline.weight(.medium))
+                Section("Mark room \(room.roomNumber) vacant?") {
+                    let names = activeStays.compactMap { bk in tenants.first(where: { $0.id == bk.tenantId })?.fullName }
+                    Text(names.isEmpty
+                         ? "The tenants stop staying in this room from today. Earlier bills and payments remain unchanged."
+                         : "\(names.joined(separator: ", ")) \(names.count == 1 ? "stops" : "stop") staying in room \(room.roomNumber) from today. Earlier bills and payments remain unchanged.")
+                        .font(.caption)
+                        .foregroundStyle(RentBookTheme.mutedInk)
+                }
+
+                Section("Final bill details") {
+                    Picker("Bill period", selection: $periodChoice) {
+                        Text("Choose bill period").tag("")
+                        Text("Till today").tag("today")
+                        Text("Till end of the month").tag("month_end")
+                    }
+                    TextField("Current meter reading", text: $currentReading)
+                        .keyboardType(.decimalPad)
+                }
+
+                if let prev = rentPreview {
+                    Section("Final bill for \(primaryTenant?.fullName ?? "Tenant") · Till \(RBFormat.dateDisplay(prev.through))") {
+                        LabeledContent("Rent", value: RBFormat.inr(prev.amount))
+                        if let fp = fixedPreview {
+                            LabeledContent("Fixed electricity", value: RBFormat.inr(fp.amount))
+                        }
+                    }
+                } else if primaryStay == nil {
+                    Section {
+                        Text("There is no current billing tenant. Only the reading and departure will be saved.")
+                            .font(.caption)
+                            .foregroundStyle(RentBookTheme.mutedInk)
                     }
                 }
-                Section("Move-out Details") {
-                    DatePicker("Move-out date", selection: $moveOutDate, displayedComponents: .date)
-                    TextField("Deposit settlement / notes", text: $note)
+
+                if !errorMsg.isEmpty {
+                    Section {
+                        Text(errorMsg)
+                            .font(.caption)
+                            .foregroundStyle(RentBookTheme.destructiveRed)
+                    }
                 }
             }
             .tint(RentBookTheme.primaryEmerald)
@@ -926,29 +1185,34 @@ struct VacantRoomSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Vacant room", role: .destructive) { vacateAll() }
+                    Button("Mark vacant", role: .destructive) { vacateAll() }
+                        .disabled(!canConfirm)
                 }
             }
         }
     }
 
     private func vacateAll() {
-        let now = RBFormat.nowMs()
-        let actor = sync.activeActorLabel(context: context)
-        let iso = RBFormat.isoDate(moveOutDate)
-        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        for bk in activeStays {
-            bk.status = "Ended"
-            bk.moveOutDate = iso
-            bk.vacateNotes = cleanNote
-            bk.vacatedBy = actor
-            bk.updatedAt = now
+        guard let p = RBBilling.VacancyBillPeriod(rawValue: periodChoice),
+              let val = Double(currentReading.trimmingCharacters(in: .whitespacesAndNewlines)),
+              val >= 0 else {
+            errorMsg = "Choose a bill period and enter the current meter reading."
+            return
         }
-        try? context.save()
-        RentBookStoreHelper.recalculateRoomStatus(context: context, roomId: room.id)
-        sync.scheduleSyncAfterLocalEdit(context: context)
-        dismiss()
+        do {
+            _ = try RentBookStoreHelper.vacateRoomWithFinalBill(
+                context: context,
+                roomId: room.id,
+                period: p,
+                currentReading: val,
+                todayIso: RBFormat.isoDate(),
+                actor: sync.activeActorLabel(context: context)
+            )
+            sync.scheduleSyncAfterLocalEdit(context: context)
+            dismiss()
+        } catch {
+            errorMsg = error.localizedDescription
+        }
     }
 }
 
@@ -966,8 +1230,10 @@ struct MeterReadingsSheet: View {
     @Query(filter: #Predicate<RBMonthlyBill> { $0.deletedAt == nil }) private var allBills: [RBMonthlyBill]
 
     @State private var readingDate = Date()
+    @State private var roomSearchText = ""
     @State private var currDrafts: [String: String] = [:]
     @State private var savedWhatsAppRoomID: String?
+    @State private var savedStatusBanner: String?
     @State private var showHistorySheet = false
     @State private var validationAlert: String?
 
@@ -975,6 +1241,12 @@ struct MeterReadingsSheet: View {
         allRooms
             .filter { $0.buildingId == building.id }
             .sorted { $0.roomNumber.localizedStandardCompare($1.roomNumber) == .orderedAscending }
+    }
+
+    private var visibleRooms: [RBRoom] {
+        let q = roomSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return buildingRooms }
+        return buildingRooms.filter { $0.roomNumber.lowercased().contains(q) }
     }
 
     private var currentMonthKey: String {
@@ -1007,14 +1279,55 @@ struct MeterReadingsSheet: View {
                             .stroke(RentBookTheme.borderWarm, lineWidth: 1)
                     )
 
+                    if !buildingRooms.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(RentBookTheme.mutedInk)
+                            TextField("Search room number", text: $roomSearchText)
+                                .textInputAutocapitalization(.never)
+                            if !roomSearchText.isEmpty {
+                                Button {
+                                    roomSearchText = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(RentBookTheme.mutedInk)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(RentBookTheme.cardBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(RentBookTheme.borderWarm, lineWidth: 1)
+                        )
+                    }
+
+                    if let banner = savedStatusBanner {
+                        Text(banner)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(RentBookTheme.secondaryInk)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RentBookTheme.secondaryMint)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+
                     if buildingRooms.isEmpty {
                         EmptyPromptCard(
                             systemImage: "bolt.slash",
                             title: "No rooms in \(building.name)",
                             message: "Add rooms to this building before recording meter readings."
                         )
+                    } else if visibleRooms.isEmpty {
+                        EmptyPromptCard(
+                            systemImage: "magnifyingglass",
+                            title: "No room matches \"\(roomSearchText.trimmingCharacters(in: .whitespacesAndNewlines))\"",
+                            message: "Try a different room number."
+                        )
                     } else {
-                        ForEach(buildingRooms) { room in
+                        ForEach(visibleRooms) { room in
                             roomMeterCard(room)
                         }
                     }
@@ -1175,51 +1488,64 @@ struct MeterReadingsSheet: View {
         room.lastMeterReading = curr
         room.updatedAt = now
 
+        let todayIso = RBFormat.isoDate()
+        savedStatusBanner = nil
         if let bk = primaryBooking {
             let cal = Calendar.current
             let mZero = cal.component(.month, from: readingDate) - 1
             let yr = cal.component(.year, from: readingDate)
+            let existingBill = allBills.first { $0.roomId == room.id && $0.month == mZero && $0.year == yr }
             let isFixed = bk.electricityMode == "fixed"
             let rentForMonth = RBBilling.bookingRent(monthlyRent: room.rent, booking: bk, billMonthKey: currentMonthKey)
             let fixedElec: Double? = isFixed
                 ? RBBilling.bookingElectricity(monthlyAmount: bk.fixedElectricityAmount, booking: bk, billMonthKey: currentMonthKey)
                 : nil
 
-            if let existingBill = allBills.first(where: { $0.roomId == room.id && $0.month == mZero && $0.year == yr }) {
-                let calc = RBBilling.calcBill(
-                    rent: rentForMonth,
-                    prevReading: prev,
-                    currReading: curr,
-                    unitRate: room.electricityRate,
-                    maintenance: existingBill.maintenanceCharge,
-                    fixedElectricity: fixedElec,
-                    discount: existingBill.discount,
-                    meterCharge: room.meterCharge
+            if !RBBilling.billWithinBookingPeriod(monthKey: currentMonthKey, startDate: bk.startDate, todayIso: todayIso) {
+                savedStatusBanner = "Reading saved for Room \(room.roomNumber). No bill was made because this tenant was not staying in the room yet."
+            } else if existingBill == nil && !RBBilling.monthEnded(monthKey: currentMonthKey, todayIso: todayIso) {
+                savedStatusBanner = "Reading saved for Room \(room.roomNumber). The \(RBFormat.monthTitle(monthKey: currentMonthKey)) bill can be made only when the month ends."
+            } else if let existingBill {
+                if isFixed {
+                    existingBill.meterCharge = 0
+                } else {
+                    existingBill.prevMeter = prev
+                    existingBill.currMeter = curr
+                    let calc = RBBilling.calcBill(
+                        rent: existingBill.rentAmount,
+                        prevReading: prev,
+                        currReading: curr,
+                        unitRate: room.electricityRate,
+                        maintenance: existingBill.maintenanceCharge,
+                        fixedElectricity: nil,
+                        discount: existingBill.discount,
+                        meterCharge: existingBill.meterCharge
+                    )
+                    existingBill.unitsConsumed = calc.units
+                    existingBill.ratePerUnit = room.electricityRate
+                    existingBill.elecCharge = calc.electricity
+                    existingBill.fixedElectricityAmount = nil
+                }
+                existingBill.totalPayable = RBBilling.round2(
+                    existingBill.rentAmount + existingBill.elecCharge + existingBill.maintenanceCharge + existingBill.meterCharge - existingBill.discount
                 )
-                existingBill.prevMeter = prev
-                existingBill.currMeter = curr
-                existingBill.unitsConsumed = calc.units
-                existingBill.ratePerUnit = room.electricityRate
-                existingBill.elecCharge = calc.electricity
-                existingBill.fixedElectricityAmount = fixedElec
-                existingBill.meterCharge = room.meterCharge
-                existingBill.rentAmount = rentForMonth
-                existingBill.totalPayable = calc.total
-                let due = RBBilling.outstanding(total: calc.total, paid: existingBill.amountPaid)
+                let due = RBBilling.outstanding(total: existingBill.totalPayable, paid: existingBill.amountPaid)
                 existingBill.balanceDue = due
-                existingBill.status = RBBilling.paymentStatus(total: calc.total, paid: existingBill.amountPaid)
+                existingBill.status = RBBilling.paymentStatus(total: existingBill.totalPayable, paid: existingBill.amountPaid)
                 existingBill.updatedBy = actor
                 existingBill.updatedAt = now
+                savedWhatsAppRoomID = room.id
+                savedStatusBanner = "Room \(room.roomNumber): reading saved and bill updated."
             } else {
                 let calc = RBBilling.calcBill(
                     rent: rentForMonth,
-                    prevReading: prev,
-                    currReading: curr,
-                    unitRate: room.electricityRate,
-                    maintenance: 0,
+                    prevReading: isFixed ? 0 : prev,
+                    currReading: isFixed ? 1 : curr,
+                    unitRate: fixedElec ?? room.electricityRate,
+                    maintenance: building.defaultMaintenance,
                     fixedElectricity: fixedElec,
                     discount: 0,
-                    meterCharge: room.meterCharge
+                    meterCharge: isFixed ? 0 : room.meterCharge
                 )
                 context.insert(RBMonthlyBill(
                     buildingId: room.buildingId,
@@ -1229,14 +1555,14 @@ struct MeterReadingsSheet: View {
                     month: mZero,
                     year: yr,
                     rentAmount: rentForMonth,
-                    prevMeter: prev,
-                    currMeter: curr,
+                    prevMeter: isFixed ? 0 : prev,
+                    currMeter: isFixed ? 1 : curr,
                     unitsConsumed: calc.units,
-                    ratePerUnit: room.electricityRate,
+                    ratePerUnit: fixedElec ?? room.electricityRate,
                     elecCharge: calc.electricity,
                     fixedElectricityAmount: fixedElec,
-                    maintenanceCharge: 0,
-                    meterCharge: room.meterCharge,
+                    maintenanceCharge: building.defaultMaintenance,
+                    meterCharge: isFixed ? 0 : room.meterCharge,
                     discount: 0,
                     totalPayable: calc.total,
                     amountPaid: 0,
@@ -1247,8 +1573,11 @@ struct MeterReadingsSheet: View {
                     createdAt: now,
                     updatedAt: now
                 ))
+                savedWhatsAppRoomID = room.id
+                savedStatusBanner = "Room \(room.roomNumber): reading saved and bill generated."
             }
-            savedWhatsAppRoomID = room.id
+        } else {
+            savedStatusBanner = "Reading saved. This room has no active billing booking, so no bill was generated."
         }
 
         try? context.save()
@@ -1286,6 +1615,7 @@ struct MeterReadingHistorySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let building: RBBuilding
+    var scopedRoomID: String? = nil
 
     @Query(filter: #Predicate<RBRoom> { $0.deletedAt == nil }) private var allRooms: [RBRoom]
     @Query(filter: #Predicate<RBMeterReading> { $0.deletedAt == nil }) private var allReadings: [RBMeterReading]
@@ -1294,12 +1624,12 @@ struct MeterReadingHistorySheet: View {
 
     private var buildingRooms: [RBRoom] {
         allRooms
-            .filter { $0.buildingId == building.id }
+            .filter { $0.buildingId == building.id && (scopedRoomID == nil || $0.id == scopedRoomID) }
             .sorted { $0.roomNumber.localizedStandardCompare($1.roomNumber) == .orderedAscending }
     }
 
     private var buildingReadings: [RBMeterReading] {
-        allReadings.filter { $0.buildingId == building.id }
+        allReadings.filter { $0.buildingId == building.id && (scopedRoomID == nil || $0.roomId == scopedRoomID) }
     }
 
     private var availableMonths: [String] {

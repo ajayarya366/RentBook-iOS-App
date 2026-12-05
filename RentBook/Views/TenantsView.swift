@@ -16,6 +16,7 @@ struct TenantsView: View {
     @State private var searchText = ""
     @State private var showAddTenant = false
     @State private var selectedTenantDetail: RBTenant?
+    @State private var editingTenant: RBTenant?
 
     private var filteredTenants: [RBTenant] {
         let sorted = allTenants.sorted { $0.createdAt > $1.createdAt }
@@ -24,6 +25,7 @@ struct TenantsView: View {
         return sorted.filter {
             $0.fullName.lowercased().contains(q) ||
             $0.contactNumber.lowercased().contains(q) ||
+            $0.alternatePhone.lowercased().contains(q) ||
             $0.job.lowercased().contains(q) ||
             $0.aadhaarNumber.lowercased().contains(q)
         }
@@ -105,6 +107,9 @@ struct TenantsView: View {
             .sheet(isPresented: $showAddTenant) {
                 TenantEditorSheet(tenant: nil)
             }
+            .sheet(item: $editingTenant) { t in
+                TenantEditorSheet(tenant: t)
+            }
             .sheet(item: $selectedTenantDetail) { t in
                 TenantDetailSheet(tenant: t)
             }
@@ -116,48 +121,62 @@ struct TenantsView: View {
         let room = activeBk.flatMap { bk in rooms.first(where: { $0.id == bk.roomId }) }
         let bldg = activeBk.flatMap { bk in buildings.first(where: { $0.id == bk.buildingId }) }
 
-        return Button {
-            selectedTenantDetail = tenant
-        } label: {
-            HStack(spacing: 12) {
-                TenantAvatarView(name: tenant.fullName, photoData: tenant.photoData, size: 46)
+        return HStack(spacing: 10) {
+            Button {
+                selectedTenantDetail = tenant
+            } label: {
+                HStack(spacing: 12) {
+                    TenantAvatarView(name: tenant.fullName, photoData: tenant.photoData, size: 46)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tenant.fullName)
-                        .font(.headline)
-                        .foregroundStyle(RentBookTheme.ink)
-                    HStack(spacing: 6) {
-                        if !tenant.contactNumber.isEmpty {
-                            Text(tenant.contactNumber)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(tenant.fullName)
+                            .font(.headline)
+                            .foregroundStyle(RentBookTheme.ink)
+                        HStack(spacing: 6) {
+                            if !tenant.contactNumber.isEmpty {
+                                Text(tenant.contactNumber)
+                            }
+                            if !tenant.job.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("· \(tenant.job)")
+                            }
                         }
-                        if !tenant.job.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text("· \(tenant.job)")
-                        }
+                        .font(.caption)
+                        .foregroundStyle(RentBookTheme.mutedInk)
+                        .lineLimit(1)
                     }
-                    .font(.caption)
-                    .foregroundStyle(RentBookTheme.mutedInk)
-                    .lineLimit(1)
-                }
 
-                Spacer()
+                    Spacer()
 
-                if let rm = room {
-                    StatusPill(
-                        text: "\(bldg?.name ?? "Room") \(rm.roomNumber)",
-                        style: .green
-                    )
-                } else {
-                    StatusPill(text: "Not staying", style: .neutral)
+                    if let rm = room {
+                        StatusPill(
+                            text: "\(bldg?.name ?? "Room") \(rm.roomNumber)",
+                            style: .green
+                        )
+                    } else {
+                        StatusPill(text: "Not staying", style: .neutral)
+                    }
                 }
             }
-            .padding(14)
-            .background(RentBookTheme.cardBg)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(RentBookTheme.borderWarm, lineWidth: 1)
-            )
+
+            Button {
+                editingTenant = tenant
+            } label: {
+                Image(systemName: "pencil")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(RentBookTheme.primaryEmerald)
+                    .padding(8)
+                    .background(RentBookTheme.secondaryMint.opacity(0.6))
+                    .clipShape(Circle())
+            }
+            .accessibilityLabel("Edit tenant")
         }
+        .padding(14)
+        .background(RentBookTheme.cardBg)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(RentBookTheme.borderWarm, lineWidth: 1)
+        )
     }
 }
 
@@ -171,6 +190,7 @@ struct TenantEditorSheet: View {
 
     @State private var fullName = ""
     @State private var contactNumber = ""
+    @State private var alternatePhone = ""
     @State private var job = ""
     @State private var aadhaarNumber = ""
 
@@ -185,7 +205,7 @@ struct TenantEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Photos & ID Documents") {
+                Section("Photos & Govt. ID") {
                     HStack(spacing: 14) {
                         photoPickerSlot(
                             title: "Photograph",
@@ -194,13 +214,13 @@ struct TenantEditorSheet: View {
                             circle: true
                         )
                         photoPickerSlot(
-                            title: "Aadhaar front",
+                            title: "Govt. ID (Front)",
                             data: $aadhaarImgData,
                             item: $pickedFrontItem,
                             circle: false
                         )
                         photoPickerSlot(
-                            title: "Aadhaar back",
+                            title: "Govt. ID (Back)",
                             data: $aadhaarBackData,
                             item: $pickedBackItem,
                             circle: false
@@ -213,8 +233,10 @@ struct TenantEditorSheet: View {
                     TextField("Full name *", text: $fullName)
                     TextField("Contact number *", text: $contactNumber)
                         .keyboardType(.phonePad)
+                    TextField("Alternate contact number", text: $alternatePhone)
+                        .keyboardType(.phonePad)
                     TextField("Job / occupation", text: $job)
-                    TextField("Aadhaar number", text: $aadhaarNumber)
+                    TextField("Govt. ID number", text: $aadhaarNumber)
                         .keyboardType(.numberPad)
                 }
             }
@@ -256,6 +278,7 @@ struct TenantEditorSheet: View {
                 if let t = tenant {
                     fullName = t.fullName
                     contactNumber = t.contactNumber
+                    alternatePhone = t.alternatePhone
                     job = t.job
                     aadhaarNumber = t.aadhaarNumber
                     photoData = t.photoData
@@ -309,12 +332,14 @@ struct TenantEditorSheet: View {
         let now = RBFormat.nowMs()
         let cleanName = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanPhone = contactNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanAlt = alternatePhone.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanJob = job.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanAadhaar = aadhaarNumber.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let t = tenant {
             t.fullName = cleanName
             t.contactNumber = cleanPhone
+            t.alternatePhone = cleanAlt
             t.job = cleanJob
             t.aadhaarNumber = cleanAadhaar
             t.photoData = photoData
@@ -326,6 +351,7 @@ struct TenantEditorSheet: View {
                 buildingId: "",
                 fullName: cleanName,
                 contactNumber: cleanPhone,
+                alternatePhone: cleanAlt,
                 job: cleanJob,
                 aadhaarNumber: cleanAadhaar,
                 photoData: photoData,
@@ -359,6 +385,7 @@ struct TenantDetailSheet: View {
     @State private var showEdit = false
     @State private var confirmDelete = false
     @State private var deleteBlockedAlert = false
+    @State private var photoToZoom: PhotoViewerItem?
 
     private var tenantBookings: [RBBooking] {
         bookings.filter { $0.tenantId == tenant.id }.sorted { $0.createdAt > $1.createdAt }
@@ -375,7 +402,15 @@ struct TenantDetailSheet: View {
             List {
                 Section {
                     HStack(spacing: 14) {
-                        TenantAvatarView(name: tenant.fullName, photoData: tenant.photoData, size: 60)
+                        Button {
+                            if let d = tenant.photoData, let img = UIImage(data: d) {
+                                photoToZoom = PhotoViewerItem(image: img, title: tenant.fullName)
+                            }
+                        } label: {
+                            TenantAvatarView(name: tenant.fullName, photoData: tenant.photoData, size: 60)
+                        }
+                        .disabled(tenant.photoData == nil)
+
                         VStack(alignment: .leading, spacing: 4) {
                             Text(tenant.fullName)
                                 .font(.title3.weight(.bold))
@@ -384,14 +419,21 @@ struct TenantDetailSheet: View {
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(RentBookTheme.primaryEmerald)
                             }
+                            if !tenant.alternatePhone.isEmpty, let altUrl = URL(string: "tel:\(tenant.alternatePhone.filter(\.isNumber))") {
+                                Link("Alternate: \(tenant.alternatePhone)", destination: altUrl)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(RentBookTheme.primaryEmerald)
+                            }
                             if !tenant.job.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 Text("Job: \(tenant.job)")
                                     .font(.caption)
                                     .foregroundStyle(RentBookTheme.mutedInk)
                             }
-                            Text("Aadhaar: \(tenant.aadhaarNumber.isEmpty ? "Not entered" : tenant.aadhaarNumber)")
-                                .font(.caption)
-                                .foregroundStyle(RentBookTheme.mutedInk)
+                            if !tenant.aadhaarNumber.isEmpty {
+                                Text("Govt. ID: \(tenant.aadhaarNumber)")
+                                    .font(.caption)
+                                    .foregroundStyle(RentBookTheme.mutedInk)
+                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -430,22 +472,30 @@ struct TenantDetailSheet: View {
                 }
 
                 if let front = tenant.aadhaarImgData, let img = UIImage(data: front) {
-                    Section("Aadhaar front photo") {
-                        Image(uiImage: img)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 210)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    Section("Govt. ID (Front)") {
+                        Button {
+                            photoToZoom = PhotoViewerItem(image: img, title: "Govt. ID (Front)")
+                        } label: {
+                            Image(uiImage: img)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxHeight: 210)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
                     }
                 }
 
                 if let back = tenant.aadhaarBackData, let img = UIImage(data: back) {
-                    Section("Aadhaar back photo") {
-                        Image(uiImage: img)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 210)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    Section("Govt. ID (Back)") {
+                        Button {
+                            photoToZoom = PhotoViewerItem(image: img, title: "Govt. ID (Back)")
+                        } label: {
+                            Image(uiImage: img)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxHeight: 210)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
                     }
                 }
             }
@@ -459,6 +509,9 @@ struct TenantDetailSheet: View {
             }
             .sheet(isPresented: $showEdit) {
                 TenantEditorSheet(tenant: tenant)
+            }
+            .fullScreenCover(item: $photoToZoom) { item in
+                PhotoViewerSheet(item: item)
             }
             .alert("Cannot Delete Tenant", isPresented: $deleteBlockedAlert) {
                 Button("OK", role: .cancel) {}

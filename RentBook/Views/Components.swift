@@ -268,3 +268,57 @@ struct EmptyPromptCard: View {
         )
     }
 }
+
+struct PhotoViewerItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+    let title: String
+}
+
+struct PhotoViewerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let item: PhotoViewerItem
+
+    @State private var zoomed = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                GeometryReader { geo in
+                    ScrollView([.horizontal, .vertical], showsIndicators: false) {
+                        Image(uiImage: item.image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(
+                                width: zoomed ? geo.size.width * 1.85 : geo.size.width,
+                                height: zoomed ? geo.size.height * 1.85 : geo.size.height
+                            )
+                            .onTapGesture {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    zoomed.toggle()
+                                }
+                            }
+                    }
+                }
+                VStack {
+                    Spacer()
+                    Text("Tap photo to \(zoomed ? "fit" : "zoom")")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .padding(.bottom, 16)
+                }
+                .allowsHitTesting(false)
+            }
+            .navigationTitle(item.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Close") { dismiss() }
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+    }
+}

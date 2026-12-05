@@ -30,7 +30,10 @@ enum ReceiptRenderer {
         settings: RBAppSettings?,
         previousDue: Double = 0
     ) -> String {
-        let monthLabel = RBFormat.monthTitle(monthZeroBased: bill.month, year: bill.year)
+        let baseMonth = RBFormat.monthTitle(monthZeroBased: bill.month, year: bill.year)
+        let monthLabel = bill.finalBillThrough.isEmpty
+            ? baseMonth
+            : "\(baseMonth) (Final · Till \(RBFormat.dateDisplay(bill.finalBillThrough)))"
         let recNo = formattedReceiptNumber(payment.receiptNo)
 
         var lines: [String] = [
@@ -189,7 +192,10 @@ enum ReceiptRenderer {
         cg.restoreGState()
 
         let padX = cardRect.minX + 26
-        let monthTitle = RBFormat.monthTitle(monthZeroBased: bill.month, year: bill.year)
+        let baseMonthTitle = RBFormat.monthTitle(monthZeroBased: bill.month, year: bill.year)
+        let monthTitle = bill.finalBillThrough.isEmpty
+            ? baseMonthTitle
+            : "\(baseMonthTitle) · Till \(RBFormat.dateDisplay(bill.finalBillThrough))"
         let recLabel = "Receipt \(formattedReceiptNumber(payment.receiptNo))"
 
         drawText(

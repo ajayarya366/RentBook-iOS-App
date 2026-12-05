@@ -21,6 +21,7 @@ struct RentBookApp: App {
                 RBRoom.self,
                 RBTenant.self,
                 RBBooking.self,
+                RBBookingDeposit.self,
                 RBMeterReading.self,
                 RBMonthlyBill.self,
                 RBPayment.self,
@@ -52,7 +53,7 @@ struct RootContentView: View {
     @State private var selectedBuildingID: String = ""
     @State private var billIDToOpen: String?
     @State private var showAccountSheet = false
-    @AppStorage("rb_lovable_seed_v1") private var didSeedLovableData = false
+    @AppStorage("rb_lovable_seed_v2") private var didSeedLovableData = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -102,12 +103,20 @@ struct RootContentView: View {
             if !didSeedLovableData {
                 let bldgs = (try? context.fetch(FetchDescriptor<RBBuilding>())) ?? []
                 let tens = (try? context.fetch(FetchDescriptor<RBTenant>())) ?? []
+                let pays = (try? context.fetch(FetchDescriptor<RBPayment>())) ?? []
+                let deps = (try? context.fetch(FetchDescriptor<RBBookingDeposit>())) ?? []
                 let isEmpty = bldgs.isEmpty && tens.isEmpty
                 let isLegacyDummy = bldgs.count == 2 &&
                     bldgs.allSatisfy { $0.name == "Sunrise Residency" || $0.name == "Green View Annex" } &&
                     tens.count <= 2 &&
                     tens.allSatisfy { $0.fullName == "Rahul Sharma" || $0.fullName == "Vikram Patel" }
-                if isEmpty || isLegacyDummy {
+                let isUntouchedV1Lovable = bldgs.count == 2 &&
+                    bldgs.contains { $0.id == "a6ca2481-3c37-4e0f-bf55-b3d84b0a5d91" } &&
+                    bldgs.contains { $0.id == "f4043d56-1fd0-413a-9730-efa22e79518e" } &&
+                    pays.count <= 11 &&
+                    deps.isEmpty &&
+                    tens.count <= 32
+                if isEmpty || isLegacyDummy || isUntouchedV1Lovable {
                     RentBookStoreHelper.loadSampleData(into: context)
                 }
                 didSeedLovableData = true

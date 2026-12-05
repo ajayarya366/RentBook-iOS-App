@@ -255,7 +255,7 @@ struct AccountSyncSheet: View {
             Section("Testing & Reset") {
                 Button("Load Lovable Data (Yadav Palace)") {
                     RentBookStoreHelper.loadSampleData(into: context)
-                    UserDefaults.standard.set(true, forKey: "rb_lovable_seed_v1")
+                    UserDefaults.standard.set(true, forKey: "rb_lovable_seed_v2")
                     sync.scheduleSyncAfterLocalEdit(context: context)
                     backupMessage = "Loaded all Yadav Palace buildings, rooms, tenants, bookings, bills & payments."
                 }
