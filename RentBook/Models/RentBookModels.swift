@@ -3,30 +3,32 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-// MARK: - Lovable Emerald & Warm Cream Design Tokens
+// MARK: - Royal Sapphire Blue & Cool Ice-Slate Design Tokens
 
 enum RentBookTheme {
-    static let primaryEmerald = Color(red: 0.0, green: 91.0 / 255.0, blue: 87.0 / 255.0)       // #005B57
-    static let heroStart = Color(red: 0.0, green: 72.0 / 255.0, blue: 72.0 / 255.0)             // #004848
-    static let heroEnd = Color(red: 0.0, green: 104.0 / 255.0, blue: 90.0 / 255.0)              // #00685A
-    static let secondaryMint = Color(red: 222.0 / 255.0, green: 240.0 / 255.0, blue: 236.0 / 255.0) // #DEF0EC
-    static let secondaryInk = Color(red: 0.0, green: 55.0 / 255.0, blue: 52.0 / 255.0)          // #003734
-    static let canvasBg = Color(red: 249.0 / 255.0, green: 246.0 / 255.0, blue: 241.0 / 255.0)  // #F9F6F1
+    static let primaryEmerald = Color(red: 29.0 / 255.0, green: 78.0 / 255.0, blue: 216.0 / 255.0)    // #1D4ED8
+    static let heroStart = Color(red: 30.0 / 255.0, green: 58.0 / 255.0, blue: 138.0 / 255.0)          // #1E3A8A
+    static let heroEnd = Color(red: 37.0 / 255.0, green: 99.0 / 255.0, blue: 235.0 / 255.0)            // #2563EB
+    static let secondaryMint = Color(red: 219.0 / 255.0, green: 234.0 / 255.0, blue: 254.0 / 255.0)  // #DBEAFE
+    static let secondaryInk = Color(red: 30.0 / 255.0, green: 58.0 / 255.0, blue: 138.0 / 255.0)       // #1E3A8A
+    static let softBlue = Color(red: 239.0 / 255.0, green: 246.0 / 255.0, blue: 255.0 / 255.0)       // #EFF6FF
+    static let softBlueBorder = Color(red: 191.0 / 255.0, green: 219.0 / 255.0, blue: 254.0 / 255.0) // #BFDBFE
+    static let canvasBg = Color(red: 244.0 / 255.0, green: 247.0 / 255.0, blue: 251.0 / 255.0)       // #F4F7FB
     static let cardBg = Color.white
-    static let mutedBg = Color(red: 241.0 / 255.0, green: 238.0 / 255.0, blue: 231.0 / 255.0)   // #F1EEE7
-    static let mutedInk = Color(red: 86.0 / 255.0, green: 103.0 / 255.0, blue: 104.0 / 255.0)   // #566768
-    static let borderWarm = Color(red: 227.0 / 255.0, green: 221.0 / 255.0, blue: 211.0 / 255.0)// #E3DDD3
-    static let accentAmber = Color(red: 247.0 / 255.0, green: 172.0 / 255.0, blue: 77.0 / 255.0)// #F7AC4D
-    static let successGreen = Color(red: 44.0 / 255.0, green: 150.0 / 255.0, blue: 93.0 / 255.0) // #2C965D
-    static let destructiveRed = Color(red: 215.0 / 255.0, green: 52.0 / 255.0, blue: 49.0 / 255.0)// #D73431
-    static let ink = Color(red: 7.0 / 255.0, green: 31.0 / 255.0, blue: 32.0 / 255.0)           // #071F20
+    static let mutedBg = Color(red: 235.0 / 255.0, green: 241.0 / 255.0, blue: 248.0 / 255.0)        // #EBF1F8
+    static let mutedInk = Color(red: 82.0 / 255.0, green: 101.0 / 255.0, blue: 125.0 / 255.0)        // #52657D
+    static let borderWarm = Color(red: 220.0 / 255.0, green: 229.0 / 255.0, blue: 242.0 / 255.0)     // #DCE5F2
+    static let accentAmber = Color(red: 245.0 / 255.0, green: 158.0 / 255.0, blue: 11.0 / 255.0)     // #F59E0B
+    static let successGreen = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0)     // #16A34A
+    static let destructiveRed = Color(red: 220.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0)    // #DC2626
+    static let ink = Color(red: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0)                // #0F172A
 
-    static let paidGreenBg = Color(red: 44.0 / 255.0, green: 150.0 / 255.0, blue: 93.0 / 255.0).opacity(0.15)
-    static let paidGreenText = Color(red: 44.0 / 255.0, green: 150.0 / 255.0, blue: 93.0 / 255.0)
-    static let unpaidRedBg = Color(red: 215.0 / 255.0, green: 52.0 / 255.0, blue: 49.0 / 255.0).opacity(0.10)
-    static let unpaidRedText = Color(red: 215.0 / 255.0, green: 52.0 / 255.0, blue: 49.0 / 255.0)
-    static let partialAmberBg = Color(red: 238.0 / 255.0, green: 151.0 / 255.0, blue: 51.0 / 255.0).opacity(0.20)
-    static let partialAmberText = Color(red: 48.0 / 255.0, green: 29.0 / 255.0, blue: 13.0 / 255.0)
+    static let paidGreenBg = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0).opacity(0.14)
+    static let paidGreenText = Color(red: 21.0 / 255.0, green: 128.0 / 255.0, blue: 61.0 / 255.0)
+    static let unpaidRedBg = Color(red: 220.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0).opacity(0.10)
+    static let unpaidRedText = Color(red: 220.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0)
+    static let partialAmberBg = Color(red: 245.0 / 255.0, green: 158.0 / 255.0, blue: 11.0 / 255.0).opacity(0.18)
+    static let partialAmberText = Color(red: 146.0 / 255.0, green: 64.0 / 255.0, blue: 14.0 / 255.0)
 }
 
 enum RentBookConstants {
@@ -1190,8 +1192,8 @@ struct RBSettingsDTO: Codable {
     var updatedAt: Int64
 
     static let defaultUsers: [RBUserSlot] = [
-        RBUserSlot(id: "u1", name: "Owner (User 1)", role: "Admin", colorHex: "#005B57"),
-        RBUserSlot(id: "u2", name: "Partner (User 2)", role: "Co-Owner", colorHex: "#2C965D"),
+        RBUserSlot(id: "u1", name: "Owner (User 1)", role: "Admin", colorHex: "#1D4ED8"),
+        RBUserSlot(id: "u2", name: "Partner (User 2)", role: "Co-Owner", colorHex: "#2563EB"),
         RBUserSlot(id: "u3", name: "Manager (User 3)", role: "Caretaker", colorHex: "#B4690E")
     ]
 

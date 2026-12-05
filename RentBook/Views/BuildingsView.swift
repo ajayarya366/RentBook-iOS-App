@@ -70,15 +70,25 @@ struct BuildingsView: View {
                                 HStack(spacing: 13) {
                                     ZStack {
                                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(RentBookTheme.secondaryMint)
-                                            .frame(width: 44, height: 44)
+                                            .fill(
+                                                LinearGradient(
+                                                    colors: [RentBookTheme.secondaryMint, RentBookTheme.softBlue],
+                                                    startPoint: .topLeading,
+                                                    endPoint: .bottomTrailing
+                                                )
+                                            )
+                                            .frame(width: 46, height: 46)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                    .stroke(RentBookTheme.softBlueBorder, lineWidth: 1)
+                                            )
                                         Image(systemName: "building.2.fill")
                                             .foregroundStyle(RentBookTheme.primaryEmerald)
                                     }
 
-                                    VStack(alignment: .leading, spacing: 3) {
+                                    VStack(alignment: .leading, spacing: 4) {
                                         Text(bldg.name)
-                                            .font(.headline)
+                                            .font(.headline.weight(.bold))
                                             .foregroundStyle(RentBookTheme.ink)
                                         if !bldg.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                             Text(bldg.address)
@@ -89,13 +99,37 @@ struct BuildingsView: View {
                                         Text("\(bRooms.count) rooms · \(occ) occupied · \(avail) available")
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(RentBookTheme.mutedInk)
+                                        if !bRooms.isEmpty {
+                                            GeometryReader { geo in
+                                                let ratio = Double(occ) / Double(bRooms.count)
+                                                ZStack(alignment: .leading) {
+                                                    Capsule().fill(RentBookTheme.mutedBg)
+                                                    Capsule()
+                                                        .fill(
+                                                            LinearGradient(
+                                                                colors: [RentBookTheme.heroEnd, RentBookTheme.primaryEmerald],
+                                                                startPoint: .leading,
+                                                                endPoint: .trailing
+                                                            )
+                                                        )
+                                                        .frame(width: geo.size.width * ratio)
+                                                }
+                                            }
+                                            .frame(height: 4)
+                                            .padding(.top, 2)
+                                        }
                                     }
 
                                     Spacer()
 
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(RentBookTheme.mutedInk)
+                                    ZStack {
+                                        Circle()
+                                            .fill(RentBookTheme.softBlue)
+                                            .frame(width: 28, height: 28)
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(RentBookTheme.primaryEmerald)
+                                    }
                                 }
                                 .padding(15)
                                 .background(RentBookTheme.cardBg)
@@ -104,6 +138,7 @@ struct BuildingsView: View {
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                                         .stroke(RentBookTheme.borderWarm, lineWidth: 1)
                                 )
+                                .shadow(color: RentBookTheme.primaryEmerald.opacity(0.08), radius: 10, y: 4)
                             }
                         }
                     }
@@ -195,40 +230,74 @@ struct BuildingDetailView: View {
 
                     let occ = buildingRooms.filter { !RBBilling.isRoomEmpty(roomId: $0.id, bookings: bookings) }.count
                     let avail = max(0, buildingRooms.count - occ)
-                    Text("\(buildingRooms.count) rooms · \(occ) occupied · \(avail) available")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(RentBookTheme.mutedInk)
+                    HStack(spacing: 8) {
+                        StatusPill(text: "\(buildingRooms.count) rooms", style: .neutral)
+                        StatusPill(text: "\(occ) occupied", style: .blue)
+                        StatusPill(text: "\(avail) available", style: .neutral)
+                    }
                 }
                 .padding(16)
-                .background(RentBookTheme.cardBg)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(RentBookTheme.borderWarm, lineWidth: 1)
+                .background(
+                    LinearGradient(
+                        colors: [RentBookTheme.cardBg, RentBookTheme.softBlue],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 )
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(RentBookTheme.softBlueBorder, lineWidth: 1)
+                )
+                .shadow(color: RentBookTheme.primaryEmerald.opacity(0.08), radius: 10, y: 4)
 
-                // Rooms Header & Legend
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
+                // Rooms Header (Meter readings on left of Add room) & Legend
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
                         Text("Rooms")
-                            .font(.headline)
+                            .font(.headline.weight(.bold))
                             .foregroundStyle(RentBookTheme.ink)
-                        HStack(spacing: 14) {
-                            legendDot(color: RentBookTheme.successGreen, stroke: nil, label: "Occupied")
-                            legendDot(color: RentBookTheme.cardBg, stroke: RentBookTheme.borderWarm, label: "Available")
+                        Spacer(minLength: 4)
+                        Button {
+                            showMeterReadings = true
+                        } label: {
+                            Label("Meter readings", systemImage: "gauge.with.dots.needle.33percent")
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(RentBookTheme.softBlue)
+                                .foregroundStyle(RentBookTheme.primaryEmerald)
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .stroke(RentBookTheme.softBlueBorder, lineWidth: 1)
+                                )
+                        }
+                        Button {
+                            showAddRoom = true
+                        } label: {
+                            Label("Add room", systemImage: "plus")
+                                .font(.caption.weight(.bold))
+                                .lineLimit(1)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(
+                                    LinearGradient(
+                                        colors: [RentBookTheme.heroEnd, RentBookTheme.primaryEmerald],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .foregroundStyle(.white)
+                                .clipShape(Capsule())
+                                .shadow(color: RentBookTheme.primaryEmerald.opacity(0.28), radius: 6, y: 3)
                         }
                     }
-                    Spacer()
-                    Button {
-                        showAddRoom = true
-                    } label: {
-                        Label("Add room", systemImage: "plus")
-                            .font(.caption.weight(.bold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(RentBookTheme.primaryEmerald)
-                            .foregroundStyle(.white)
-                            .clipShape(Capsule())
+
+                    HStack(spacing: 14) {
+                        legendDot(color: RentBookTheme.primaryEmerald, stroke: nil, label: "Occupied")
+                        legendDot(color: RentBookTheme.cardBg, stroke: RentBookTheme.borderWarm, label: "Available")
                     }
                 }
 
@@ -252,52 +321,41 @@ struct BuildingDetailView: View {
                                         .minimumScaleFactor(0.7)
                                     Text(RBFormat.inr(room.rent))
                                         .font(.caption2.weight(.medium))
-                                        .opacity(occupied ? 0.9 : 0.75)
+                                        .opacity(occupied ? 0.92 : 0.75)
                                         .lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 66)
-                                .background(occupied ? RentBookTheme.successGreen : RentBookTheme.cardBg)
+                                .frame(height: 68)
+                                .background(
+                                    Group {
+                                        if occupied {
+                                            LinearGradient(
+                                                colors: [RentBookTheme.heroEnd, RentBookTheme.primaryEmerald],
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            )
+                                        } else {
+                                            RentBookTheme.cardBg
+                                        }
+                                    }
+                                )
                                 .foregroundStyle(occupied ? .white : RentBookTheme.ink)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
                                         .stroke(
-                                            occupied ? RentBookTheme.successGreen : RentBookTheme.borderWarm,
+                                            occupied ? RentBookTheme.primaryEmerald : RentBookTheme.borderWarm,
                                             lineWidth: 1.25
                                         )
+                                )
+                                .shadow(
+                                    color: occupied ? RentBookTheme.primaryEmerald.opacity(0.26) : Color.black.opacity(0.03),
+                                    radius: occupied ? 6 : 2,
+                                    y: occupied ? 3 : 1
                                 )
                             }
                         }
                     }
-                }
-
-                // Meter Readings Entry
-                Button {
-                    showMeterReadings = true
-                } label: {
-                    HStack {
-                        Image(systemName: "bolt.circle.fill")
-                            .font(.title3)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Meter readings")
-                                .font(.subheadline.weight(.bold))
-                            Text("Save monthly readings & send WhatsApp bills")
-                                .font(.caption)
-                                .opacity(0.85)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.bold))
-                    }
-                    .padding(14)
-                    .background(RentBookTheme.secondaryMint)
-                    .foregroundStyle(RentBookTheme.secondaryInk)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(RentBookTheme.primaryEmerald.opacity(0.25), lineWidth: 1)
-                    )
                 }
             }
             .padding()

@@ -376,7 +376,8 @@ struct BillDetailView: View {
                         Spacer()
                         StatusPill(
                             text: bill.status,
-                            style: bill.status == "Paid" ? .green : (bill.status == "Partial" ? .amber : .red)
+                            style: bill.status == "Paid" ? .green : (bill.status == "Partial" ? .amber : .red),
+                            onDarkHero: true
                         )
                     }
 

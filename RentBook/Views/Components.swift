@@ -89,7 +89,14 @@ struct TenantAvatarView: View {
             } else {
                 ZStack {
                     Circle()
-                        .fill(RentBookTheme.secondaryMint)
+                        .fill(
+                            LinearGradient(
+                                colors: [RentBookTheme.secondaryMint, RentBookTheme.softBlue],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(Circle().stroke(RentBookTheme.softBlueBorder, lineWidth: 1))
                     Text(RBFormat.initials(name))
                         .font(.system(size: size * 0.36, weight: .bold, design: .rounded))
                         .foregroundStyle(RentBookTheme.secondaryInk)
@@ -132,6 +139,7 @@ struct KPIStatCard: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(RentBookTheme.borderWarm, lineWidth: 1)
         )
+        .shadow(color: RentBookTheme.primaryEmerald.opacity(0.06), radius: 8, y: 3)
     }
 }
 
@@ -143,6 +151,7 @@ struct StatusPill: View {
 
     let text: String
     let style: PillStyle
+    var onDarkHero: Bool = false
 
     var body: some View {
         Text(text)
@@ -155,6 +164,9 @@ struct StatusPill: View {
     }
 
     private var bgColor: Color {
+        if onDarkHero {
+            return .white.opacity(0.94)
+        }
         switch style {
         case .green: return RentBookTheme.paidGreenBg
         case .red: return RentBookTheme.unpaidRedBg
