@@ -65,6 +65,15 @@ enum RBFormat {
         return nf
     }()
 
+    private static let compactNumberFormatter: NumberFormatter = {
+        let nf = NumberFormatter()
+        nf.numberStyle = .decimal
+        nf.locale = Locale(identifier: "en_IN")
+        nf.maximumFractionDigits = 2
+        nf.minimumFractionDigits = 0
+        return nf
+    }()
+
     static func inr(_ amount: Double) -> String {
         let clean = amount.isFinite ? amount : 0
         return inrFormatter.string(from: NSNumber(value: clean)) ?? "₹0.00"
@@ -73,6 +82,23 @@ enum RBFormat {
     static func inrCompact(_ amount: Double) -> String {
         let clean = amount.isFinite ? amount : 0
         return compactInrFormatter.string(from: NSNumber(value: clean)) ?? "₹\(Int(clean))"
+    }
+
+    static func numberCompact(_ amount: Double) -> String {
+        let clean = amount.isFinite ? amount : 0
+        return compactNumberFormatter.string(from: NSNumber(value: clean)) ?? "\(Int(clean))"
+    }
+
+    static func plainNumber(_ amount: Double) -> String {
+        let clean = amount.isFinite ? amount : 0
+        let rounded = (clean * 100).rounded() / 100
+        if abs(rounded - rounded.rounded()) < 0.0001 {
+            return String(Int(rounded.rounded()))
+        }
+        var str = String(format: "%.2f", rounded)
+        while str.hasSuffix("0") { str.removeLast() }
+        if str.hasSuffix(".") { str.removeLast() }
+        return str
     }
 
     static func shortDate(_ iso: String) -> String {
@@ -414,6 +440,18 @@ enum RBBilling {
         return byDate.keys.sorted(by: >).map { date in
             MeterSheet(date: date, month: String(date.prefix(7)), values: byDate[date] ?? [:])
         }
+    }
+
+    static func priorMeterReading(readings: [RBMeterReading], roomId: String, monthKey: String) -> Double {
+        let mk = String(monthKey.prefix(7))
+        let prev = readings
+            .filter { $0.deletedAt == nil && $0.roomId == roomId && $0.monthKey < mk }
+            .sorted {
+                if $0.monthKey != $1.monthKey { return $0.monthKey > $1.monthKey }
+                return $0.createdAt > $1.createdAt
+            }
+            .first
+        return prev?.currReading ?? 0
     }
 
     static func billMessage(

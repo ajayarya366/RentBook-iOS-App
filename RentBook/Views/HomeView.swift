@@ -549,7 +549,7 @@ struct RoomDetailsSheet: View {
                     } else {
                         LabeledContent("Electricity bill type", value: "Meter reading")
                         LabeledContent("Rate per unit", value: "\(RBFormat.inr(room.electricityRate))/unit")
-                        LabeledContent("Last meter reading", value: "\(RBFormat.inrCompact(room.lastMeterReading))")
+                        LabeledContent("Last meter reading", value: RBFormat.numberCompact(room.lastMeterReading))
                     }
                     if room.meterCharge > 0 {
                         LabeledContent("Monthly meter fee", value: RBFormat.inr(room.meterCharge))
@@ -1245,7 +1245,7 @@ struct MeterReadingsSheet: View {
     @State private var readingDate = Date()
     @State private var roomSearchText = ""
     @State private var currDrafts: [String: String] = [:]
-    @State private var savedWhatsAppRoomID: String?
+    @State private var savedWhatsAppKey: String?
     @State private var savedStatusBanner: String?
     @State private var showHistorySheet = false
     @State private var validationAlert: String?
@@ -1271,8 +1271,13 @@ struct MeterReadingsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(spacing: 10) {
-                        DatePicker("Reading date", selection: $readingDate, displayedComponents: .date)
+                        DatePicker("Reading date", selection: $readingDate, in: ...Date(), displayedComponents: .date)
                             .font(.subheadline.weight(.semibold))
+
+                        Text("Billing month: \(RBFormat.monthTitle(monthKey: currentMonthKey))")
+                            .font(.caption)
+                            .foregroundStyle(RentBookTheme.mutedInk)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
                         Button {
                             showHistorySheet = true
@@ -1355,6 +1360,9 @@ struct MeterReadingsSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .onChange(of: readingDate) { _, _ in
+                savedStatusBanner = nil
+            }
             .sheet(isPresented: $showHistorySheet) {
                 MeterReadingHistorySheet(building: building)
             }
@@ -1376,11 +1384,14 @@ struct MeterReadingsSheet: View {
         let occupantNames = activeTenants.compactMap { bk in tenants.first(where: { $0.id == bk.tenantId })?.fullName }.joined(separator: ", ")
 
         let existing = readings.first { $0.roomId == room.id && $0.monthKey == currentMonthKey }
-        let prevVal = existing?.prevReading ?? room.lastMeterReading
-        let defaultCurr = existing?.currReading ?? room.lastMeterReading
-        let draftStr = currDrafts[room.id] ?? RBFormat.inrCompact(defaultCurr)
-        let currVal = Double(draftStr) ?? defaultCurr
-        let units = max(0, RBBilling.round2(currVal - prevVal))
+        let prevVal = RBBilling.priorMeterReading(readings: readings, roomId: room.id, monthKey: currentMonthKey)
+        let draftKey = "\(room.id):\(currentMonthKey)"
+        let defaultCurrStr = existing.map { RBFormat.plainNumber($0.currReading) } ?? ""
+        let draftStr = currDrafts[draftKey] ?? defaultCurrStr
+        let trimmedDraft = draftStr.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedCurr = trimmedDraft.isEmpty ? nil : Double(trimmedDraft)
+        let isValidInput = parsedCurr.map { $0.isFinite && $0 >= prevVal } ?? false
+        let units = parsedCurr.map { max(0, RBBilling.round2($0 - prevVal)) } ?? 0
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -1406,28 +1417,37 @@ struct MeterReadingsSheet: View {
                     Text("Previous")
                         .font(.caption2)
                         .foregroundStyle(RentBookTheme.mutedInk)
-                    Text(RBFormat.inrCompact(prevVal))
+                    Text(RBFormat.numberCompact(prevVal))
                         .font(.subheadline.weight(.bold))
                         .monospacedDigit()
                 }
                 .frame(width: 78, alignment: .leading)
 
-                TextField("Current reading", text: Binding(
-                    get: { currDrafts[room.id] ?? draftStr },
-                    set: { currDrafts[room.id] = $0 }
+                TextField("Enter reading", text: Binding(
+                    get: { currDrafts[draftKey] ?? defaultCurrStr },
+                    set: { currDrafts[draftKey] = $0 }
                 ))
                 .keyboardType(.decimalPad)
                 .textFieldStyle(.roundedBorder)
 
                 Button("Save") {
-                    saveReading(room: room, prev: prevVal, curr: currVal, primaryBooking: primaryBooking)
+                    if let val = parsedCurr {
+                        saveReading(room: room, prev: prevVal, curr: val, draftKey: draftKey, primaryBooking: primaryBooking)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(RentBookTheme.primaryEmerald)
+                .disabled(!isValidInput)
+            }
+
+            if !trimmedDraft.isEmpty && !isValidInput {
+                Text("Reading must be \(RBFormat.numberCompact(prevVal)) or more")
+                    .font(.caption2)
+                    .foregroundStyle(RentBookTheme.destructiveRed)
             }
 
             HStack {
-                Text("Units: \(RBFormat.inrCompact(units)) · Rate \(RBFormat.inr(room.electricityRate))/u")
+                Text("Units: \(RBFormat.numberCompact(units)) · Rate \(RBFormat.inr(room.electricityRate))/u")
                     .font(.caption)
                     .foregroundStyle(RentBookTheme.mutedInk)
                 Spacer()
@@ -1438,9 +1458,10 @@ struct MeterReadingsSheet: View {
                 }
             }
 
-            if savedWhatsAppRoomID == room.id,
+            if savedWhatsAppKey == draftKey,
                let tenant = primaryTenant,
-               let bill = allBills.first(where: { $0.roomId == room.id && RBBilling.billMonthKey($0) == currentMonthKey }),
+               let bkId = primaryBooking?.id,
+               let bill = allBills.first(where: { $0.bookingId == bkId && RBBilling.billMonthKey($0) == currentMonthKey }),
                let url = whatsAppBillURL(tenant: tenant, room: room, bill: bill) {
                 Link(destination: url) {
                     HStack {
@@ -1465,16 +1486,21 @@ struct MeterReadingsSheet: View {
         )
     }
 
-    private func saveReading(room: RBRoom, prev: Double, curr: Double, primaryBooking: RBBooking?) {
-        if curr < prev {
-            validationAlert = "Current reading (\(RBFormat.inrCompact(curr))) cannot be lower than previous reading (\(RBFormat.inrCompact(prev)))."
+    private func saveReading(room: RBRoom, prev: Double, curr: Double, draftKey: String, primaryBooking: RBBooking?) {
+        let todayIso = RBFormat.isoDate()
+        let isoDate = RBFormat.isoDate(readingDate)
+        if isoDate > todayIso {
+            validationAlert = "Future meter reading dates are not allowed."
+            return
+        }
+        if !curr.isFinite || curr < prev {
+            validationAlert = "Current reading (\(RBFormat.numberCompact(curr))) cannot be lower than previous reading (\(RBFormat.numberCompact(prev)))."
             return
         }
 
         let now = RBFormat.nowMs()
         let actor = sync.activeActorLabel(context: context)
         let units = max(0, RBBilling.round2(curr - prev))
-        let isoDate = RBFormat.isoDate(readingDate)
 
         if let ex = readings.first(where: { $0.roomId == room.id && $0.monthKey == currentMonthKey }) {
             ex.readingDate = isoDate
@@ -1498,16 +1524,26 @@ struct MeterReadingsSheet: View {
             ))
         }
 
-        room.lastMeterReading = curr
+        let hasNewerReading = readings.contains {
+            $0.roomId == room.id &&
+            $0.monthKey != currentMonthKey &&
+            ((!$0.readingDate.isEmpty ? $0.readingDate : $0.monthKey) > isoDate)
+        }
+        if !hasNewerReading {
+            room.lastMeterReading = curr
+        }
         room.updatedAt = now
+        currDrafts.removeValue(forKey: draftKey)
 
-        let todayIso = RBFormat.isoDate()
         savedStatusBanner = nil
+        if savedWhatsAppKey == draftKey {
+            savedWhatsAppKey = nil
+        }
         if let bk = primaryBooking {
             let cal = Calendar.current
             let mZero = cal.component(.month, from: readingDate) - 1
             let yr = cal.component(.year, from: readingDate)
-            let existingBill = allBills.first { $0.roomId == room.id && $0.month == mZero && $0.year == yr }
+            let existingBill = allBills.first { $0.bookingId == bk.id && $0.month == mZero && $0.year == yr }
             let isFixed = bk.electricityMode == "fixed"
             let rentForMonth = RBBilling.bookingRent(monthlyRent: room.rent, booking: bk, billMonthKey: currentMonthKey)
             let fixedElec: Double? = isFixed
@@ -1547,7 +1583,7 @@ struct MeterReadingsSheet: View {
                 existingBill.status = RBBilling.paymentStatus(total: existingBill.totalPayable, paid: existingBill.amountPaid)
                 existingBill.updatedBy = actor
                 existingBill.updatedAt = now
-                savedWhatsAppRoomID = room.id
+                savedWhatsAppKey = draftKey
                 savedStatusBanner = "Room \(room.roomNumber): reading saved and bill updated."
             } else {
                 let calc = RBBilling.calcBill(
@@ -1586,7 +1622,7 @@ struct MeterReadingsSheet: View {
                     createdAt: now,
                     updatedAt: now
                 ))
-                savedWhatsAppRoomID = room.id
+                savedWhatsAppKey = draftKey
                 savedStatusBanner = "Room \(room.roomNumber): reading saved and bill generated."
             }
         } else {
@@ -1704,7 +1740,7 @@ struct MeterReadingHistorySheet: View {
                                             let mrCol = mr.readingDate.isEmpty ? "\(mr.monthKey)-01" : mr.readingDate
                                             return mr.roomId == room.id && mrCol == colDate
                                         }
-                                        sheetCell(match.map { RBFormat.inrCompact($0.currReading) } ?? "—", width: 108)
+                                        sheetCell(match.map { RBFormat.numberCompact($0.currReading) } ?? "—", width: 108)
                                     }
                                 }
                                 .background(RentBookTheme.cardBg)
