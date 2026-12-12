@@ -532,14 +532,19 @@ enum RBBilling {
         var grouped: [String: (booking: RBBooking, bills: [RBMonthlyBill], due: Double)] = [:]
         let allBookings = Array(bookingsById.values)
         func isRebooked(_ bk: RBBooking) -> Bool {
-            guard bk.status != "Active", !bk.moveOutDate.isEmpty else { return false }
+            guard bk.status != "Active" else { return false }
             return allBookings.contains { next in
                 next.deletedAt == nil &&
                 next.roomId == bk.roomId &&
                 next.id != bk.id &&
                 next.tenantRole == "primary" &&
-                next.createdAt > bk.createdAt &&
-                next.startDate >= bk.moveOutDate
+                (
+                    next.status == "Active" ||
+                    (
+                        next.createdAt > bk.createdAt &&
+                        (bk.moveOutDate.isEmpty || next.startDate >= bk.moveOutDate)
+                    )
+                )
             }
         }
         for bill in bills where bill.deletedAt == nil && bill.buildingId == buildingId {
