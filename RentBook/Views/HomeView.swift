@@ -292,13 +292,6 @@ struct RoomActionsSheet: View {
                                         .foregroundStyle(RentBookTheme.mutedInk)
                                 }
                                 Spacer()
-                                if let t = tenant {
-                                    Button("View") {
-                                        tenantToInspect = t
-                                    }
-                                    .font(.caption.weight(.semibold))
-                                    .buttonStyle(.bordered)
-                                }
                                 Button("Remove") {
                                     bookingToRemove = bk
                                 }
@@ -358,7 +351,7 @@ struct RoomActionsSheet: View {
                     Button {
                         showRoomDetails = true
                     } label: {
-                        Label("View details", systemImage: "info.circle")
+                        Label("Room details", systemImage: "info.circle")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(RentBookTheme.ink)
                     }
@@ -447,6 +440,7 @@ struct RoomDetailsSheet: View {
     @State private var showAddDeposit = false
     @State private var confirmDelete = false
     @State private var deleteBlocked = false
+    @State private var selectedTenant: RBTenant?
 
     private var activeRoomTenants: [RBBooking] {
         RBBilling.roomTenants(bookings, roomId: room.id)
@@ -527,8 +521,18 @@ struct RoomDetailsSheet: View {
                         ForEach(activeRoomTenants) { bk in
                             let ten = tenants.first { $0.id == bk.tenantId }
                             HStack {
-                                Text(ten?.fullName ?? "Tenant")
-                                    .font(.subheadline.weight(.medium))
+                                if let t = ten {
+                                    Button {
+                                        selectedTenant = t
+                                    } label: {
+                                        Text(t.fullName)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(RentBookTheme.primaryEmerald)
+                                    }
+                                } else {
+                                    Text("Tenant")
+                                        .font(.subheadline.weight(.medium))
+                                }
                                 Spacer()
                                 Text("since \(RBFormat.dateDisplay(bk.startDate))")
                                     .font(.caption)
@@ -640,6 +644,9 @@ struct RoomDetailsSheet: View {
                 if let bk = primaryBooking {
                     AddDepositSheet(booking: bk)
                 }
+            }
+            .sheet(item: $selectedTenant) { ten in
+                TenantDetailSheet(tenant: ten)
             }
             .alert("Cannot Delete Room", isPresented: $deleteBlocked) {
                 Button("OK", role: .cancel) {}
@@ -884,7 +891,7 @@ struct RoomHistorySheet: View {
                                         ledgerCell(
                                             RBFormat.inr(row.lastDue),
                                             width: 92,
-                                            color: RentBookTheme.unpaidRedText
+                                            color: row.lastDue < 0 ? RentBookTheme.paidGreenText : (row.lastDue > 0 ? RentBookTheme.unpaidRedText : RentBookTheme.ink)
                                         )
                                         ledgerCell(
                                             row.paidDetails.isEmpty
@@ -895,7 +902,7 @@ struct RoomHistorySheet: View {
                                         ledgerCell(
                                             RBFormat.inr(row.currentDue),
                                             width: 98,
-                                            color: RentBookTheme.unpaidRedText
+                                            color: row.currentDue < 0 ? RentBookTheme.paidGreenText : (row.currentDue > 0 ? RentBookTheme.unpaidRedText : RentBookTheme.ink)
                                         )
                                         ledgerCell(row.monthTitle, width: 118)
                                     }
@@ -1005,7 +1012,7 @@ struct PaidDepositBreakdownSheet: View {
                             Text(RBFormat.inr(entry.amount))
                                 .font(.subheadline.weight(.semibold))
                             Spacer()
-                            Text("(\(RBFormat.dateDisplay(entry.paidOn)))")
+                            Text("(\(entry.method) · \(RBFormat.dateDisplay(entry.paidOn)))")
                                 .font(.caption)
                                 .foregroundStyle(RentBookTheme.mutedInk)
                         }
@@ -1039,6 +1046,7 @@ struct AddDepositSheet: View {
 
     @State private var amount = ""
     @State private var paidDate = Date()
+    @State private var method = "Cash"
     @State private var errText = ""
 
     private var startDayDate: Date {
@@ -1055,6 +1063,10 @@ struct AddDepositSheet: View {
                     TextField("Paid deposit ₹", text: $amount)
                         .keyboardType(.decimalPad)
                     DatePicker("Date", selection: $paidDate, in: startDayDate...Date(), displayedComponents: .date)
+                    Picker("Mode", selection: $method) {
+                        Text("Cash").tag("Cash")
+                        Text("Online").tag("Online")
+                    }
                 }
                 if !errText.isEmpty {
                     Section {
@@ -1091,6 +1103,7 @@ struct AddDepositSheet: View {
             bookingId: booking.id,
             amount: amt,
             paidOn: paidIso,
+            method: method,
             createdAt: now,
             updatedAt: now
         ))

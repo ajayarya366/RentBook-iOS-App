@@ -1,6 +1,53 @@
 import SwiftData
 import SwiftUI
 
+struct HomeDashboardView: View {
+    @Binding var selectedTab: AppTab
+    let onShowAccountSheet: () -> Void
+
+    @Query(filter: #Predicate<RBBuilding> { $0.deletedAt == nil }) private var buildings: [RBBuilding]
+    @Query(filter: #Predicate<RBRoom> { $0.deletedAt == nil }) private var rooms: [RBRoom]
+    @Query(filter: #Predicate<RBBooking> { $0.deletedAt == nil }) private var bookings: [RBBooking]
+    @Query(filter: #Predicate<RBMonthlyBill> { $0.deletedAt == nil }) private var bills: [RBMonthlyBill]
+
+    var body: some View {
+        let s = RBBilling.homeSummary(buildings: buildings, rooms: rooms, bookings: bookings, bills: bills)
+        let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: cols, spacing: 12) {
+                    Button { selectedTab = .buildings } label: {
+                        KPIStatCard(title: "Buildings", value: "\(s.buildings)", subtitle: "Active properties")
+                    }
+                    .buttonStyle(.plain)
+
+                    Button { selectedTab = .buildings } label: {
+                        KPIStatCard(title: "Available rooms", value: "\(s.available)/\(s.rooms)", subtitle: "Available / total rooms")
+                    }
+                    .buttonStyle(.plain)
+
+                    Button { selectedTab = .tenants } label: {
+                        KPIStatCard(title: "Tenants", value: "\(s.tenants)", subtitle: "Currently staying")
+                    }
+                    .buttonStyle(.plain)
+
+                    Button { selectedTab = .bills } label: {
+                        KPIStatCard(title: "Total dues", value: RBFormat.inr(s.totalDue), subtitle: "Unpaid balance")
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding()
+            }
+            .background(RentBookTheme.canvasBg)
+            .navigationTitle("Home")
+            .toolbar {
+                RentBookHeaderToolbar(onTapSync: onShowAccountSheet)
+            }
+        }
+    }
+}
+
 struct BuildingsView: View {
     @Environment(\.modelContext) private var context
     @Environment(SyncCoordinator.self) private var sync
@@ -170,91 +217,54 @@ struct BuildingDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                // Building Summary Header
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(building.name)
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(RentBookTheme.ink)
-                            if !building.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text(building.address)
-                                    .font(.caption)
-                                    .foregroundStyle(RentBookTheme.mutedInk)
-                            }
-                        }
-                        Spacer()
-                        HStack(spacing: 8) {
-                            Button("Edit") {
-                                showEditBuilding = true
-                            }
-                            .font(.caption.weight(.semibold))
-                            .buttonStyle(.bordered)
-                            .tint(RentBookTheme.primaryEmerald)
-
-                            Button(role: .destructive) {
-                                let hasRecords = !buildingRooms.isEmpty ||
-                                    bookings.contains { $0.buildingId == building.id } ||
-                                    bills.contains { $0.buildingId == building.id }
-                                if hasRecords {
-                                    deleteBlockedAlert = true
-                                } else {
-                                    confirmDeleteBuilding = true
-                                }
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.caption.weight(.semibold))
-                            }
-                            .buttonStyle(.bordered)
-                        }
+                // Building Header (Lovable buildings.$buildingId.tsx)
+                let occ = buildingRooms.filter { !RBBilling.isRoomEmpty(roomId: $0.id, bookings: bookings) }.count
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(building.name)
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(RentBookTheme.ink)
+                        let subParts = [
+                            building.address.trimmingCharacters(in: .whitespacesAndNewlines),
+                            "\(buildingRooms.count) rooms · \(occ) occupied"
+                        ].filter { !$0.isEmpty }
+                        Text(subParts.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(RentBookTheme.mutedInk)
                     }
-
-                    let occ = buildingRooms.filter { !RBBilling.isRoomEmpty(roomId: $0.id, bookings: bookings) }.count
-                    let avail = max(0, buildingRooms.count - occ)
+                    Spacer()
                     HStack(spacing: 8) {
-                        StatusPill(text: "\(buildingRooms.count) rooms", style: .neutral)
-                        StatusPill(text: "\(occ) occupied", style: .blue)
-                        StatusPill(text: "\(avail) available", style: .neutral)
+                        Button("Edit") {
+                            showEditBuilding = true
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .tint(RentBookTheme.primaryEmerald)
+
+                        Button(role: .destructive) {
+                            let hasRecords = !buildingRooms.isEmpty ||
+                                bookings.contains { $0.buildingId == building.id } ||
+                                bills.contains { $0.buildingId == building.id }
+                            if hasRecords {
+                                deleteBlockedAlert = true
+                            } else {
+                                confirmDeleteBuilding = true
+                            }
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
                     }
                 }
-                .padding(16)
-                .background(
-                    LinearGradient(
-                        colors: [RentBookTheme.cardBg, RentBookTheme.softBlue],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(RentBookTheme.softBlueBorder, lineWidth: 1)
-                )
-                .shadow(color: RentBookTheme.primaryEmerald.opacity(0.08), radius: 10, y: 4)
 
-                // Rooms Header (Meter readings on left of Add room) & Legend
+                // Rooms Header & Legend
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         Text("Rooms")
                             .font(.headline.weight(.bold))
                             .foregroundStyle(RentBookTheme.ink)
                         Spacer(minLength: 4)
-                        Button {
-                            showMeterReadings = true
-                        } label: {
-                            Label("Meter readings", systemImage: "gauge.with.dots.needle.33percent")
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(RentBookTheme.softBlue)
-                                .foregroundStyle(RentBookTheme.primaryEmerald)
-                                .clipShape(Capsule())
-                                .overlay(
-                                    Capsule()
-                                        .stroke(RentBookTheme.softBlueBorder, lineWidth: 1)
-                                )
-                        }
                         Button {
                             showAddRoom = true
                         } label: {
@@ -263,21 +273,14 @@ struct BuildingDetailView: View {
                                 .lineLimit(1)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
-                                .background(
-                                    LinearGradient(
-                                        colors: [RentBookTheme.heroEnd, RentBookTheme.primaryEmerald],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
+                                .background(RentBookTheme.primaryEmerald)
                                 .foregroundStyle(.white)
-                                .clipShape(Capsule())
-                                .shadow(color: RentBookTheme.primaryEmerald.opacity(0.28), radius: 6, y: 3)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                     }
 
                     HStack(spacing: 14) {
-                        legendDot(color: RentBookTheme.primaryEmerald, stroke: nil, label: "Occupied")
+                        legendDot(color: RentBookTheme.successGreen, stroke: nil, label: "Occupied")
                         legendDot(color: RentBookTheme.cardBg, stroke: RentBookTheme.borderWarm, label: "Available")
                     }
                 }
@@ -307,37 +310,37 @@ struct BuildingDetailView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 68)
-                                .background(
-                                    Group {
-                                        if occupied {
-                                            LinearGradient(
-                                                colors: [RentBookTheme.heroEnd, RentBookTheme.primaryEmerald],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                        } else {
-                                            RentBookTheme.cardBg
-                                        }
-                                    }
-                                )
+                                .background(occupied ? RentBookTheme.successGreen : RentBookTheme.cardBg)
                                 .foregroundStyle(occupied ? .white : RentBookTheme.ink)
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .stroke(
-                                            occupied ? RentBookTheme.primaryEmerald : RentBookTheme.borderWarm,
-                                            lineWidth: 1.25
+                                            occupied ? RentBookTheme.successGreen : RentBookTheme.borderWarm,
+                                            lineWidth: 1
                                         )
                                 )
                                 .shadow(
-                                    color: occupied ? RentBookTheme.primaryEmerald.opacity(0.26) : Color.black.opacity(0.03),
-                                    radius: occupied ? 6 : 2,
-                                    y: occupied ? 3 : 1
+                                    color: Color.black.opacity(occupied ? 0.08 : 0.03),
+                                    radius: 2,
+                                    y: 1
                                 )
                             }
                         }
                     }
                 }
+
+                // Meter Readings Button below Room Grid (Exact Lovable Layout)
+                Button {
+                    showMeterReadings = true
+                } label: {
+                    Label("Meter readings", systemImage: "gauge.with.dots.needle.33percent")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                }
+                .buttonStyle(.bordered)
+                .tint(RentBookTheme.ink)
             }
             .padding()
         }

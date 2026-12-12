@@ -423,17 +423,19 @@ struct BookingEditorSheet: View {
                                 .keyboardType(.decimalPad)
 
                             let fixedVal = Double(fixedElectricity) ?? 0
-                            if prorateFirstMonth && fixedVal > 0 {
+                            if fixedVal > 0 {
                                 let proration = RBBilling.firstMonthRent(
                                     monthlyRent: fixedVal,
                                     joiningDate: RBFormat.isoDate(startDate)
                                 )
+                                let isShort = prorateFirstMonth && (proration?.days ?? 30) < 28
+                                let firstFixed = isShort ? (proration?.rent ?? fixedVal) : fixedVal
                                 HStack {
-                                    Text(proration.map { "First-month fixed electricity (\($0.days) days)" } ?? "First-month fixed electricity (full month)")
+                                    Text(isShort ? "First-month fixed electricity (\(proration?.days ?? 0) days)" : "Monthly fixed electricity")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(RentBookTheme.secondaryInk)
                                     Spacer()
-                                    Text(RBFormat.inr(proration?.rent ?? fixedVal))
+                                    Text(RBFormat.inr(firstFixed))
                                         .font(.subheadline.weight(.bold))
                                         .foregroundStyle(RentBookTheme.primaryEmerald)
                                 }

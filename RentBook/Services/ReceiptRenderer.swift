@@ -3,16 +3,16 @@ import Foundation
 import UIKit
 
 enum ReceiptRenderer {
-    private static let emeraldDeep = UIColor(red: 9.0 / 255.0, green: 27.0 / 255.0, blue: 62.0 / 255.0, alpha: 1.0)
-    private static let emeraldMid = UIColor(red: 18.0 / 255.0, green: 50.0 / 255.0, blue: 107.0 / 255.0, alpha: 1.0)
-    private static let emeraldEnd = UIColor(red: 27.0 / 255.0, green: 67.0 / 255.0, blue: 143.0 / 255.0, alpha: 1.0)
-    private static let canvasCream = UIColor(red: 243.0 / 255.0, green: 246.0 / 255.0, blue: 250.0 / 255.0, alpha: 1.0)
-    private static let warmBorder = UIColor(red: 214.0 / 255.0, green: 224.0 / 255.0, blue: 238.0 / 255.0, alpha: 1.0)
-    private static let mintFill = UIColor(red: 220.0 / 255.0, green: 231.0 / 255.0, blue: 250.0 / 255.0, alpha: 1.0)
-    private static let inkPrimary = UIColor(red: 9.0 / 255.0, green: 22.0 / 255.0, blue: 46.0 / 255.0, alpha: 1.0)
-    private static let inkMuted = UIColor(red: 77.0 / 255.0, green: 96.0 / 255.0, blue: 125.0 / 255.0, alpha: 1.0)
-    private static let greenSuccess = UIColor(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0, alpha: 1.0)
-    private static let redDestructive = UIColor(red: 220.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0, alpha: 1.0)
+    private static let emeraldDeep = UIColor(red: 0.0 / 255.0, green: 72.0 / 255.0, blue: 72.0 / 255.0, alpha: 1.0)
+    private static let emeraldMid = UIColor(red: 0.0 / 255.0, green: 91.0 / 255.0, blue: 87.0 / 255.0, alpha: 1.0)
+    private static let emeraldEnd = UIColor(red: 0.0 / 255.0, green: 104.0 / 255.0, blue: 90.0 / 255.0, alpha: 1.0)
+    private static let canvasCream = UIColor(red: 249.0 / 255.0, green: 246.0 / 255.0, blue: 241.0 / 255.0, alpha: 1.0)
+    private static let warmBorder = UIColor(red: 227.0 / 255.0, green: 221.0 / 255.0, blue: 211.0 / 255.0, alpha: 1.0)
+    private static let mintFill = UIColor(red: 222.0 / 255.0, green: 240.0 / 255.0, blue: 236.0 / 255.0, alpha: 1.0)
+    private static let inkPrimary = UIColor(red: 7.0 / 255.0, green: 31.0 / 255.0, blue: 32.0 / 255.0, alpha: 1.0)
+    private static let inkMuted = UIColor(red: 86.0 / 255.0, green: 103.0 / 255.0, blue: 104.0 / 255.0, alpha: 1.0)
+    private static let greenSuccess = UIColor(red: 44.0 / 255.0, green: 150.0 / 255.0, blue: 93.0 / 255.0, alpha: 1.0)
+    private static let redDestructive = UIColor(red: 215.0 / 255.0, green: 52.0 / 255.0, blue: 49.0 / 255.0, alpha: 1.0)
 
     private static func formattedReceiptNumber(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -351,8 +351,12 @@ enum ReceiptRenderer {
         if bill.discount > 0 {
             drawLineRow("Discount", "-\(RBFormat.inr(bill.discount))", valueColor: greenSuccess)
         }
-        if previousDue > 0 {
-            drawLineRow("Previous unpaid dues", RBFormat.inr(previousDue), valueColor: redDestructive)
+        if abs(previousDue) > 0.005 {
+            drawLineRow(
+                previousDue < 0 ? "Previous credit" : "Previous unpaid dues",
+                RBFormat.inr(previousDue),
+                valueColor: previousDue < 0 ? greenSuccess : redDestructive
+            )
         }
 
         y += 4

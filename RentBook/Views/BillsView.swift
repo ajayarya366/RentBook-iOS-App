@@ -10,6 +10,7 @@ struct BillsView: View {
     @Query(filter: #Predicate<RBRoom> { $0.deletedAt == nil }) private var rooms: [RBRoom]
     @Query(filter: #Predicate<RBTenant> { $0.deletedAt == nil }) private var tenants: [RBTenant]
     @Query(filter: #Predicate<RBBooking> { $0.deletedAt == nil }) private var allBookings: [RBBooking]
+    @Query(filter: #Predicate<RBPayment> { $0.deletedAt == nil }) private var allPayments: [RBPayment]
 
     @Binding var selectedBuildingID: String
     @Binding var selectedBillIDToOpen: String?
@@ -47,6 +48,7 @@ struct BillsView: View {
         let tenant1Name: String?
         let bills: [RBMonthlyBill]
         let totalDue: Double
+        let lastPaidOn: String?
     }
 
     private var groupedByRoom: [RoomBillGroup] {
@@ -63,13 +65,20 @@ struct BillsView: View {
             let status = rb.isEmpty ? "" : RBBilling.paymentStatus(total: tot, paid: paid)
             if statusFilter != "ALL" && status != statusFilter { return nil }
             let due = rb.reduce(0) { $0 + RBBilling.outstanding(total: $1.totalPayable, paid: $1.amountPaid) }
+            let rbIds = Set(rb.map(\.id))
+            let lastPaidOn = allPayments
+                .filter { rbIds.contains($0.billId) && !$0.paymentDate.isEmpty }
+                .map(\.paymentDate)
+                .max()
+            let fallbackName = rb.first.flatMap { tenantsById[$0.tenantId]?.fullName }
             return RoomBillGroup(
                 id: room.id,
                 room: room,
                 roomNumber: room.roomNumber,
-                tenant1Name: RBBilling.roomTenant1Name(scopedBookings, roomId: room.id, tenantsById: tenantsById),
+                tenant1Name: RBBilling.roomTenant1Name(scopedBookings, roomId: room.id, tenantsById: tenantsById) ?? fallbackName,
                 bills: rb,
-                totalDue: RBBilling.round2(due)
+                totalDue: RBBilling.round2(due),
+                lastPaidOn: lastPaidOn
             )
         }
         .sorted { $0.roomNumber.localizedStandardCompare($1.roomNumber) == .orderedAscending }
@@ -151,7 +160,7 @@ struct BillsView: View {
                                 Spacer()
                                 Text(RBFormat.inr(buildingSplit.pastDue))
                                     .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(RentBookTheme.unpaidRedText)
+                                    .foregroundStyle(buildingSplit.pastDue < 0 ? RentBookTheme.paidGreenText : RentBookTheme.unpaidRedText)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
@@ -232,16 +241,21 @@ struct BillsView: View {
                         Text(group.tenant1Name.map { "Room \(group.roomNumber) (\($0))" } ?? "Room \(group.roomNumber)")
                             .font(.headline)
                             .foregroundStyle(RentBookTheme.ink)
-                        Text(group.bills.isEmpty ? "No bills yet" : "\(group.bills.count) bill\(group.bills.count == 1 ? "" : "s") · Paid \(RBFormat.inr(group.bills.reduce(0) { $0 + $1.amountPaid }))")
-                            .font(.caption)
-                            .foregroundStyle(RentBookTheme.mutedInk)
+                        let paidTotal = group.bills.reduce(0) { $0 + $1.amountPaid }
+                        Text(
+                            group.bills.isEmpty
+                                ? "No bills yet"
+                                : (group.lastPaidOn.map { "Paid \(RBFormat.inr(paidTotal)) on \(RBFormat.shortDate($0))" } ?? "Paid \(RBFormat.inr(paidTotal))")
+                        )
+                        .font(.caption)
+                        .foregroundStyle(RentBookTheme.mutedInk)
                     }
 
                     Spacer()
 
                     if !group.bills.isEmpty {
-                        if group.totalDue > 0 {
-                            StatusPill(text: "Due \(RBFormat.inr(group.totalDue))", style: .red)
+                        if abs(group.totalDue) > 0.005 {
+                            StatusPill(text: "Due \(RBFormat.inr(group.totalDue))", style: group.totalDue < 0 ? .green : .red)
                         } else {
                             StatusPill(text: "All settled", style: .green)
                         }
@@ -274,7 +288,7 @@ struct BillsView: View {
                                 VStack(alignment: .trailing, spacing: 4) {
                                     Text("Due \(RBFormat.inr(bill.balanceDue))")
                                         .font(.caption.weight(.bold))
-                                        .foregroundStyle(bill.balanceDue > 0 ? RentBookTheme.unpaidRedText : RentBookTheme.paidGreenText)
+                                        .foregroundStyle(bill.balanceDue < 0 ? RentBookTheme.paidGreenText : (bill.balanceDue > 0 ? RentBookTheme.unpaidRedText : RentBookTheme.paidGreenText))
                                     StatusPill(
                                         text: bill.status,
                                         style: bill.status == "Paid" ? .green : (bill.status == "Partial" ? .amber : .red)
@@ -313,13 +327,16 @@ struct BillDetailView: View {
     @Query(filter: #Predicate<RBBuilding> { $0.deletedAt == nil }) private var buildings: [RBBuilding]
     @Query(filter: #Predicate<RBRoom> { $0.deletedAt == nil }) private var rooms: [RBRoom]
     @Query(filter: #Predicate<RBTenant> { $0.deletedAt == nil }) private var tenants: [RBTenant]
+    @Query(filter: #Predicate<RBBooking> { $0.deletedAt == nil }) private var allBookings: [RBBooking]
     @Query(filter: #Predicate<RBPayment> { $0.deletedAt == nil }) private var payments: [RBPayment]
 
+    @Environment(\.dismiss) private var dismiss
     @State private var payAmount = ""
     @State private var payDiscount = "0"
     @State private var payMethod = "UPI"
     @State private var payDate = Date()
     @State private var payNotes = ""
+    @State private var payError = ""
     @State private var showEditBill = false
     @State private var receiptPayment: RBPayment?
 
@@ -346,14 +363,15 @@ struct BillDetailView: View {
         let tenant = tenants.first { $0.id == bill.tenantId }
         let room = rooms.first { $0.id == bill.roomId }
         let bldg = buildings.first { $0.id == bill.buildingId }
+        let bk = allBookings.first { $0.id == bill.bookingId }
         let billPayments = payments.filter { $0.billId == bill.id }.sorted { $0.createdAt > $1.createdAt }
         let balanceInfo = RBBilling.billBalance(bill: bill, allBills: allBills)
         let previousDue = balanceInfo.previousDue
         let priorUnpaidBills = balanceInfo.priorBills
 
+        let totalDue = balanceInfo.balanceDue
         let enteredDiscount = max(0, Double(payDiscount) ?? 0)
-        let dueAfterDiscount = max(0, RBBilling.round2(bill.balanceDue - enteredDiscount))
-        let totalOutstandingWithPrev = RBBilling.round2(bill.balanceDue + previousDue)
+        let dueAfterDiscount = RBBilling.round2(totalDue - enteredDiscount)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -374,41 +392,17 @@ struct BillDetailView: View {
                             }
                         }
                         Spacer()
-                        StatusPill(
-                            text: bill.status,
-                            style: bill.status == "Paid" ? .green : (bill.status == "Partial" ? .amber : .red),
-                            onDarkHero: true
-                        )
+                                StatusPill(
+                                    text: bill.status,
+                                    style: bill.status == "Paid" ? .green : (bill.status == "Partial" ? .amber : .red)
+                                )
+                                .padding(1)
+                                .background(Color.white.opacity(0.92), in: Capsule())
                     }
 
                     Text(tenant?.fullName ?? "Tenant")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
-
-                    Divider()
-                        .overlay(.white.opacity(0.2))
-
-                    HStack(alignment: .bottom) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(previousDue > 0 ? "TOTAL OUTSTANDING (WITH PREV DUES)" : "BALANCE DUE")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.white.opacity(0.75))
-                            Text(RBFormat.inr(totalOutstandingWithPrev))
-                                .font(.system(size: 28, weight: .heavy, design: .rounded))
-                                .foregroundStyle(totalOutstandingWithPrev > 0 ? RentBookTheme.accentAmber : .white)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("Month total \(RBFormat.inr(bill.totalPayable))")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.88))
-                            if previousDue > 0 {
-                                Text("Previous dues \(RBFormat.inr(previousDue))")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(RentBookTheme.accentAmber)
-                            }
-                        }
-                    }
                 }
                 .padding(18)
                 .background(
@@ -442,6 +436,21 @@ struct BillDetailView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(RentBookTheme.successGreen)
                     }
+
+                    if billPayments.isEmpty {
+                        Button(role: .destructive) {
+                            let now = RBFormat.nowMs()
+                            bill.deletedAt = now
+                            bill.updatedAt = now
+                            try? context.save()
+                            sync.scheduleSyncAfterLocalEdit(context: context)
+                            dismiss()
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
 
                 // Bill Breakdown
@@ -450,7 +459,7 @@ struct BillDetailView: View {
                         .font(.headline)
                         .foregroundStyle(RentBookTheme.ink)
 
-                    breakdownRow("Room rent", RBFormat.inr(bill.rentAmount))
+                    breakdownRow("Room rent \(RBBilling.rentPeriodLabel(bill: bill, booking: bk))", RBFormat.inr(bill.rentAmount))
 
                     if let fixed = bill.fixedElectricityAmount {
                         breakdownRow("Fixed light bill", RBFormat.inr(fixed))
@@ -470,19 +479,29 @@ struct BillDetailView: View {
                     if bill.discount > 0 {
                         breakdownRow("Discount", "-\(RBFormat.inr(bill.discount))", valueColor: RentBookTheme.paidGreenText)
                     }
-                    if previousDue > 0 {
-                        breakdownRow("Previous unpaid dues", RBFormat.inr(previousDue), valueColor: RentBookTheme.unpaidRedText)
+                    if abs(previousDue) > 0.005 {
+                        breakdownRow(
+                            previousDue < 0 ? "Previous credit" : "Previous unpaid dues",
+                            RBFormat.inr(previousDue),
+                            valueColor: previousDue < 0 ? RentBookTheme.paidGreenText : RentBookTheme.unpaidRedText
+                        )
                     }
 
                     Divider()
-                    breakdownRow("Month total", RBFormat.inr(bill.totalPayable), bold: true)
-                    breakdownRow("Paid so far", RBFormat.inr(bill.amountPaid), valueColor: RentBookTheme.paidGreenText)
                     breakdownRow(
-                        "Month balance left",
-                        RBFormat.inr(bill.balanceDue),
-                        valueColor: bill.balanceDue > 0 ? RentBookTheme.unpaidRedText : RentBookTheme.paidGreenText,
+                        "Total payable",
+                        RBFormat.inr(balanceInfo.totalPayable),
+                        valueColor: balanceInfo.totalPayable < 0 ? RentBookTheme.paidGreenText : RentBookTheme.ink,
                         bold: true
                     )
+                    if bill.amountPaid > 0 || balanceInfo.balanceDue < 0 {
+                        breakdownRow(
+                            "Balance due",
+                            RBFormat.inr(balanceInfo.balanceDue),
+                            valueColor: balanceInfo.balanceDue < 0 ? RentBookTheme.paidGreenText : (balanceInfo.balanceDue > 0 ? RentBookTheme.unpaidRedText : RentBookTheme.ink),
+                            bold: true
+                        )
+                    }
                 }
                 .padding(16)
                 .background(RentBookTheme.cardBg)
@@ -528,81 +547,103 @@ struct BillDetailView: View {
                     )
                 }
 
-                // Record Payment
-                if bill.balanceDue > 0 {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Record payment")
-                                .font(.headline)
-                            Spacer()
+                // Record Payment (always available, supports overpayment & FIFO stay settlement)
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Record payment")
+                            .font(.headline)
+                        Spacer()
+                        if totalDue > 0 {
                             Button("Full \(RBFormat.inr(dueAfterDiscount))") {
-                                payAmount = RBFormat.inrCompact(dueAfterDiscount)
+                                payAmount = RBFormat.inrCompact(max(0, dueAfterDiscount))
                             }
                             .font(.caption.weight(.bold))
                             .foregroundStyle(RentBookTheme.primaryEmerald)
                         }
-
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Amount received ₹")
-                                    .font(.caption)
-                                    .foregroundStyle(RentBookTheme.mutedInk)
-                                TextField("Amount ₹", text: $payAmount)
-                                    .keyboardType(.decimalPad)
-                                    .textFieldStyle(.roundedBorder)
-                            }
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Discount ₹")
-                                    .font(.caption)
-                                    .foregroundStyle(RentBookTheme.mutedInk)
-                                TextField("0", text: $payDiscount)
-                                    .keyboardType(.decimalPad)
-                                    .textFieldStyle(.roundedBorder)
-                            }
-                            .frame(width: 110)
-                        }
-
-                        if enteredDiscount > 0 {
-                            Text("Due after discount: \(RBFormat.inr(dueAfterDiscount))")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(RentBookTheme.primaryEmerald)
-                        }
-
-                        HStack(spacing: 10) {
-                            DatePicker("Date", selection: $payDate, displayedComponents: .date)
-                                .labelsHidden()
-                            Picker("Mode", selection: $payMethod) {
-                                ForEach(RentBookConstants.paymentModes, id: \.self) { m in
-                                    Text(m).tag(m)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                        }
-
-                        TextField("Notes (optional)", text: $payNotes)
-                            .textFieldStyle(.roundedBorder)
-
-                        Button {
-                            recordPayment(for: bill)
-                        } label: {
-                            Label("Save payment & generate receipt", systemImage: "checkmark.circle.fill")
-                                .font(.subheadline.weight(.bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(RentBookTheme.primaryEmerald)
-                        .disabled(((Double(payAmount) ?? 0) <= 0) && enteredDiscount <= 0)
                     }
-                    .padding(16)
-                    .background(RentBookTheme.cardBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(RentBookTheme.borderWarm, lineWidth: 1)
-                    )
+
+                    HStack {
+                        Text("Total due")
+                            .font(.subheadline)
+                            .foregroundStyle(RentBookTheme.mutedInk)
+                        Spacer()
+                        Text(RBFormat.inr(totalDue))
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(totalDue < 0 ? RentBookTheme.paidGreenText : (totalDue > 0 ? RentBookTheme.unpaidRedText : RentBookTheme.ink))
+                    }
+
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Amount received ₹")
+                                .font(.caption)
+                                .foregroundStyle(RentBookTheme.mutedInk)
+                            TextField("Amount ₹", text: $payAmount)
+                                .keyboardType(.decimalPad)
+                                .textFieldStyle(.roundedBorder)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Discount ₹")
+                                .font(.caption)
+                                .foregroundStyle(RentBookTheme.mutedInk)
+                            TextField("0", text: $payDiscount)
+                                .keyboardType(.decimalPad)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        .frame(width: 110)
+                    }
+
+                    if enteredDiscount > 0 {
+                        HStack {
+                            Text("Due after discount")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(RentBookTheme.mutedInk)
+                            Spacer()
+                            Text(RBFormat.inr(dueAfterDiscount))
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(dueAfterDiscount < 0 ? RentBookTheme.paidGreenText : RentBookTheme.primaryEmerald)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        DatePicker("Date", selection: $payDate, in: ...Date(), displayedComponents: .date)
+                            .labelsHidden()
+                        Picker("Mode", selection: $payMethod) {
+                            ForEach(RentBookConstants.paymentModes, id: \.self) { m in
+                                Text(m).tag(m)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+
+                    TextField("Notes (optional)", text: $payNotes)
+                        .textFieldStyle(.roundedBorder)
+
+                    if !payError.isEmpty {
+                        Text(payError)
+                            .font(.caption)
+                            .foregroundStyle(RentBookTheme.destructiveRed)
+                    }
+
+                    Button {
+                        recordPayment(for: bill, previousDue: previousDue, totalDue: totalDue)
+                    } label: {
+                        Label("Save payment & generate receipt", systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RentBookTheme.primaryEmerald)
+                    .disabled((Double(payAmount) ?? 0) <= 0)
                 }
+                .padding(16)
+                .background(RentBookTheme.cardBg)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(RentBookTheme.borderWarm, lineWidth: 1)
+                )
 
                 // Payments & Receipts History
                 VStack(alignment: .leading, spacing: 10) {
@@ -639,13 +680,6 @@ struct BillDetailView: View {
                                         }
                                         .font(.caption.weight(.bold))
                                         .foregroundStyle(RentBookTheme.primaryEmerald)
-
-                                        Button(role: .destructive) {
-                                            deletePayment(payment, bill: bill)
-                                        } label: {
-                                            Image(systemName: "trash")
-                                                .font(.caption)
-                                        }
                                     }
                                 }
                             }
@@ -733,10 +767,49 @@ struct BillDetailView: View {
         return RBBilling.whatsappURL(phone: tenant.contactNumber, text: lines.joined(separator: "\n"))
     }
 
-    private func recordPayment(for bill: RBMonthlyBill) {
-        let amt = max(0, Double(payAmount) ?? 0)
-        let extraDiscount = max(0, Double(payDiscount) ?? 0)
-        guard amt > 0 || extraDiscount > 0 else { return }
+    private func recordPayment(for bill: RBMonthlyBill, previousDue: Double, totalDue: Double) {
+        payError = ""
+        let amt = RBBilling.round2(Double(payAmount) ?? 0)
+        let extraDiscount = RBBilling.round2(max(0, Double(payDiscount) ?? 0))
+        guard amt > 0 else {
+            payError = "Enter a valid amount"
+            return
+        }
+        let paidIso = RBFormat.isoDate(payDate)
+        if paidIso > RBFormat.isoDate() {
+            payError = "Payment date cannot be in the future"
+            return
+        }
+        guard extraDiscount <= max(0, totalDue) else {
+            payError = "Discount must be between zero and the total due"
+            return
+        }
+
+        if previousDue > 0 {
+            do {
+                _ = try RentBookStoreHelper.recordStayPayment(
+                    context: context,
+                    bookingId: bill.bookingId,
+                    amount: amt,
+                    discount: extraDiscount,
+                    paidOn: paidIso,
+                    method: payMethod,
+                    note: payNotes.trimmingCharacters(in: .whitespacesAndNewlines),
+                    actor: sync.activeActorLabel(context: context)
+                )
+                sync.scheduleSyncAfterLocalEdit(context: context)
+                payNotes = ""
+                payDiscount = "0"
+                payAmount = ""
+                let refreshed = RBBilling.billBalance(bill: bill, allBills: allBills).balanceDue
+                if refreshed > 0 {
+                    payAmount = RBFormat.inrCompact(refreshed)
+                }
+            } catch {
+                payError = error.localizedDescription
+            }
+            return
+        }
 
         let now = RBFormat.nowMs()
         let actor = sync.activeActorLabel(context: context)
@@ -761,28 +834,24 @@ struct BillDetailView: View {
         let newDue = RBBilling.outstanding(total: bill.totalPayable, paid: newPaid)
         let newStatus = RBBilling.paymentStatus(total: bill.totalPayable, paid: newPaid)
 
-        var createdPayment: RBPayment?
-        if amt > 0 {
-            let receiptNo = RentBookStoreHelper.nextNumericReceiptNo(context: context)
-            let payment = RBPayment(
-                receiptNo: receiptNo,
-                billId: bill.id,
-                buildingId: bill.buildingId,
-                roomId: bill.roomId,
-                tenantId: bill.tenantId,
-                amountReceived: amt,
-                paymentDate: RBFormat.isoDate(payDate),
-                paymentMethod: payMethod,
-                notes: payNotes.trimmingCharacters(in: .whitespacesAndNewlines),
-                recordedBy: actor,
-                balanceAfterPayment: newDue,
-                totalPaidAfterPayment: newPaid,
-                createdAt: now,
-                updatedAt: now
-            )
-            context.insert(payment)
-            createdPayment = payment
-        }
+        let receiptNo = RentBookStoreHelper.nextNumericReceiptNo(context: context)
+        let payment = RBPayment(
+            receiptNo: receiptNo,
+            billId: bill.id,
+            buildingId: bill.buildingId,
+            roomId: bill.roomId,
+            tenantId: bill.tenantId,
+            amountReceived: amt,
+            paymentDate: paidIso,
+            paymentMethod: payMethod,
+            notes: payNotes.trimmingCharacters(in: .whitespacesAndNewlines),
+            recordedBy: actor,
+            balanceAfterPayment: newDue,
+            totalPaidAfterPayment: newPaid,
+            createdAt: now,
+            updatedAt: now
+        )
+        context.insert(payment)
 
         bill.amountPaid = newPaid
         bill.balanceDue = newDue
@@ -794,26 +863,9 @@ struct BillDetailView: View {
         sync.scheduleSyncAfterLocalEdit(context: context)
         payNotes = ""
         payDiscount = "0"
-        payAmount = newDue > 0 ? RBFormat.inrCompact(newDue) : ""
-        receiptPayment = createdPayment
-    }
-
-    private func deletePayment(_ payment: RBPayment, bill: RBMonthlyBill) {
-        let now = RBFormat.nowMs()
-        let actor = sync.activeActorLabel(context: context)
-        payment.deletedAt = now
-        payment.updatedAt = now
-
-        let newPaid = max(0, RBBilling.round2(bill.amountPaid - payment.amountReceived))
-        let newDue = RBBilling.outstanding(total: bill.totalPayable, paid: newPaid)
-        bill.amountPaid = newPaid
-        bill.balanceDue = newDue
-        bill.status = RBBilling.paymentStatus(total: bill.totalPayable, paid: newPaid)
-        bill.updatedBy = actor
-        bill.updatedAt = now
-
-        try? context.save()
-        sync.scheduleSyncAfterLocalEdit(context: context)
+        let nextTotalDue = RBBilling.billBalance(bill: bill, allBills: allBills).balanceDue
+        payAmount = nextTotalDue > 0 ? RBFormat.inrCompact(nextTotalDue) : ""
+        receiptPayment = payment
     }
 }
 
@@ -1161,7 +1213,7 @@ struct PastTenantDuesSheet: View {
                             Spacer()
                             Text(RBFormat.inr(pastDue))
                                 .font(.headline)
-                                .foregroundStyle(RentBookTheme.unpaidRedText)
+                                .foregroundStyle(pastDue < 0 ? RentBookTheme.paidGreenText : RentBookTheme.unpaidRedText)
                         }
                     }
 
@@ -1186,7 +1238,7 @@ struct PastTenantDuesSheet: View {
                                     Spacer()
                                     Text(RBFormat.inr(entry.due))
                                         .font(.subheadline.weight(.bold))
-                                        .foregroundStyle(RentBookTheme.unpaidRedText)
+                                        .foregroundStyle(entry.due < 0 ? RentBookTheme.paidGreenText : RentBookTheme.unpaidRedText)
                                 }
 
                                 HStack {
@@ -1262,7 +1314,7 @@ struct RecordStayPaymentSheet: View {
                         .keyboardType(.decimalPad)
                     TextField("Discount ₹", text: $discount)
                         .keyboardType(.decimalPad)
-                    DatePicker("Date", selection: $paidDate, displayedComponents: .date)
+                    DatePicker("Date", selection: $paidDate, in: ...Date(), displayedComponents: .date)
                     Picker("Mode", selection: $method) {
                         ForEach(RentBookConstants.paymentModes, id: \.self) { m in
                             Text(m).tag(m)

@@ -38,7 +38,7 @@ actor GoogleDriveSheetsService {
         ("Rooms", ["id", "buildingId", "roomNumber", "rent", "advanceDeposit", "electricityRate", "meterCharge", "type", "capacity", "status", "lastMeterReading", "createdAt", "updatedAt", "deletedAt"]),
         ("Tenants", ["id", "buildingId", "fullName", "contactNumber", "job", "aadhaarNumber", "photo1", "photo2", "aadhaarImg1", "aadhaarImg2", "aadhaarBack1", "aadhaarBack2", "createdBy", "createdAt", "updatedAt", "deletedAt", "alternatePhone"]),
         ("Bookings", ["id", "buildingId", "roomId", "tenantId", "startDate", "advanceDeposit", "tenantRole", "electricityMode", "fixedElectricityAmount", "prorateFirstMonth", "refName", "refContact", "notes", "status", "moveOutDate", "vacateNotes", "createdBy", "vacatedBy", "createdAt", "updatedAt", "deletedAt"]),
-        ("BookingDeposits", ["id", "bookingId", "amount", "paidOn", "createdAt", "updatedAt", "deletedAt"]),
+        ("BookingDeposits", ["id", "bookingId", "amount", "paidOn", "method", "createdAt", "updatedAt", "deletedAt"]),
         ("MeterReadings", ["id", "buildingId", "roomId", "monthKey", "readingDate", "prevReading", "currReading", "unitsUsed", "savedBy", "createdAt", "updatedAt", "deletedAt"]),
         ("Bills", ["id", "buildingId", "roomId", "bookingId", "tenantId", "month", "year", "rentAmount", "prevMeter", "currMeter", "unitsConsumed", "ratePerUnit", "elecCharge", "fixedElectricityAmount", "maintenanceCharge", "meterCharge", "discount", "totalPayable", "amountPaid", "balanceDue", "status", "createdBy", "updatedBy", "createdAt", "updatedAt", "deletedAt", "finalBillThrough"]),
         ("Payments", ["id", "receiptNo", "billId", "buildingId", "roomId", "tenantId", "amountReceived", "paymentDate", "paymentMethod", "notes", "recordedBy", "balanceAfterPayment", "totalPaidAfterPayment", "createdAt", "updatedAt", "deletedAt"]),
@@ -375,6 +375,7 @@ actor GoogleDriveSheetsService {
                 bookingId: d["bookingId"] ?? "",
                 amount: num(d["amount"]),
                 paidOn: d["paidOn"] ?? "",
+                method: (d["method"] ?? "").isEmpty ? "Cash" : d["method"]!,
                 createdAt: int64(d["createdAt"]),
                 updatedAt: int64(d["updatedAt"]),
                 deletedAt: optInt64(d["deletedAt"])
@@ -531,7 +532,7 @@ actor GoogleDriveSheetsService {
         valueData.append([
             "range": "BookingDeposits!A1",
             "values": [Self.sheetSchemas[4].cols] + (snapshot.bookingDeposits ?? []).map { dp in
-                [dp.id, dp.bookingId, rowStr(dp.amount), dp.paidOn, rowStr(dp.createdAt), rowStr(dp.updatedAt), dp.deletedAt.map { String($0) } ?? ""]
+                [dp.id, dp.bookingId, rowStr(dp.amount), dp.paidOn, (dp.method ?? "").isEmpty ? "Cash" : dp.method!, rowStr(dp.createdAt), rowStr(dp.updatedAt), dp.deletedAt.map { String($0) } ?? ""]
             }
         ])
 

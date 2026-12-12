@@ -151,7 +151,6 @@ struct StatusPill: View {
 
     let text: String
     let style: PillStyle
-    var onDarkHero: Bool = false
 
     var body: some View {
         Text(text)
@@ -164,9 +163,6 @@ struct StatusPill: View {
     }
 
     private var bgColor: Color {
-        if onDarkHero {
-            return .white.opacity(0.94)
-        }
         switch style {
         case .green: return RentBookTheme.paidGreenBg
         case .red: return RentBookTheme.unpaidRedBg
